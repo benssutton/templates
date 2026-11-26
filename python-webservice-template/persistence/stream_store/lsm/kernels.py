@@ -39,8 +39,18 @@ def _describe(schema: pa.Schema) -> str:
     return ", ".join(f"{f.name}: {f.type}" for f in schema)
 
 
+def _key_values(column: pa.Array) -> list[object]:
+    # Temporal keys go through their integer storage: Python's datetime types
+    # stop at microseconds, so a nanosecond value would not convert. Integers
+    # keep equality and order, and keys are only compared, never served.
+    if pa.types.is_temporal(column.type) and not pa.types.is_interval(column.type):
+        storage = pa.int32() if column.type.bit_width == 32 else pa.int64()
+        return column.view(storage).to_pylist()
+    return column.to_pylist()
+
+
 def key_tuples(batch: pa.RecordBatch, key_columns: Sequence[str]) -> list[Key]:
-    return list(zip(*(batch.column(k).to_pylist() for k in key_columns), strict=True))
+    return list(zip(*(_key_values(batch.column(k)) for k in key_columns), strict=True))
 
 
 def sort_key(key: Key) -> tuple[tuple[bool, object], ...]:
@@ -99,7 +109,9 @@ def trial(batch: pa.RecordBatch, key_columns: Sequence[str]) -> None:
     try:
         prepare(batch, key_columns)
         _sorted(batch, key_columns)
-    except (pa.ArrowException, TypeError) as exc:
+    except InvalidBatchError:
+        raise
+    except (pa.ArrowException, TypeError, ValueError) as exc:
         raise InvalidBatchError(f"batch cannot be merged: {exc}") from exc
 
 

@@ -19,7 +19,9 @@ from persistence.stream_store.lsm import (
     LSMStore,
     StoreFullError,
     StorePoisonedError,
+    kernels,
 )
+from persistence.stream_store.lsm.read import ordered_live
 from persistence.stream_store.lsm.store import POISONED
 from tests.publishers.batches import make_batch
 from tests.support.store import lsm_store
@@ -139,6 +141,61 @@ def test_a_floating_point_key_is_invalid() -> None:
         s.ingest([batch])
 
 
+T0 = 1_000_000_000_000  # 1000 s in ns: valid for every type below
+
+
+@pytest.mark.parametrize(
+    "key_type", [pa.timestamp("ns"), pa.time64("ns"), pa.duration("ns")]
+)
+def test_a_nanosecond_temporal_key_with_sub_microsecond_values_works(
+    key_type: pa.DataType,
+) -> None:
+    # Python's datetime types stop at microseconds, so keys must not go
+    # through them: 1 ns apart is two keys.
+    def rows(*r: tuple[int, str]) -> pa.RecordBatch:
+        return pa.record_batch(
+            {
+                "id": pa.array([T0 + x[0] for x in r], key_type),
+                "value": [x[1] for x in r],
+                "op": ["upsert"] * len(r),
+            }
+        )
+
+    s = lsm_store()
+    write(s, rows((3, "a"), (1, "a"), (2, "old"), (2, "new")))
+    write(s, rows((1, "b")))
+    assert live_bits(s) == [[False, True, True], [True]]
+    assert (s.stats().rows, s.stats().live_rows) == (4, 3)
+    parts = s._snapshot.parts
+    got = [
+        (parts[i].keys[row][0] - T0, parts[i].batch.column("value")[row].as_py())
+        for i, row in ordered_live(parts, 0)
+    ]
+    assert got == [(1, "b"), (2, "new"), (3, "a")]
+
+
+def test_a_value_error_in_the_trial_is_an_invalid_batch(monkeypatch) -> None:
+    def fails(*_: object) -> None:
+        raise ValueError("not convertible")
+
+    monkeypatch.setattr(kernels, "prepare", fails)
+    with pytest.raises(
+        InvalidBatchError, match=r"^batch cannot be merged: not convertible$"
+    ):
+        lsm_store().ingest([upserts(range(0, 1), "a")])
+
+
+def test_an_invalid_batch_error_in_the_trial_passes_through_unchanged(
+    monkeypatch,
+) -> None:
+    def refuses(*_: object) -> None:
+        raise InvalidBatchError("kept as is")
+
+    monkeypatch.setattr(kernels, "prepare", refuses)
+    with pytest.raises(InvalidBatchError, match=r"^kept as is$"):
+        lsm_store().ingest([upserts(range(0, 1), "a")])
+
+
 def test_an_incoming_seqno_column_is_dropped() -> None:
     s = lsm_store()
     with_seqno = upserts(range(0, 2), "a").append_column(
@@ -191,6 +248,8 @@ def test_a_batch_with_duplicate_column_names_is_invalid() -> None:
     )
     with pytest.raises(InvalidBatchError, match=r"duplicate column names: \['id'\]"):
         s.ingest([batch])
+    with pytest.raises(InvalidBatchError, match=r"duplicate column names: \['id'\]"):
+        s.validate([batch])
 
 
 def test_a_batch_with_a_live_column_is_invalid() -> None:
@@ -198,6 +257,8 @@ def test_a_batch_with_a_live_column_is_invalid() -> None:
     batch = upserts(range(0, 1), "a").append_column(LIVE_COLUMN, pa.array([True]))
     with pytest.raises(InvalidBatchError, match="reserved column names"):
         s.ingest([batch])
+    with pytest.raises(InvalidBatchError, match="reserved column names"):
+        s.validate([batch])
 
 
 def test_column_order_may_differ_between_batches() -> None:
@@ -350,36 +411,44 @@ def test_a_part_with_no_live_rows_is_dropped() -> None:
 
 def test_a_newer_version_after_a_merge_supersedes_the_merged_row() -> None:
     s = lsm_store(layers=3, parts_per_layer=2)
-    write(s, upserts(range(0, 2), "a"))
-    write(s, upserts(range(2, 4), "a"))
+    write(s, upserts(range(0, 4), "a"))
+    write(s, upserts(range(10, 14), "a"))
     assert s.layer_parts() == (0, 1, 0)
-    write(s, upserts(range(1, 2), "b"))
-    assert values(s) == [(0, "a"), (1, "b"), (2, "a"), (3, "a")]
+    write(s, upserts(range(2, 3), "b"))
+    assert values(s)[2] == (2, "b")
+    assert live_bits(s) == [
+        [True, True, False, True, True, True, True, True],
+        [True],
+    ]
 
 
 def test_a_delete_after_a_merge_kills_the_merged_row() -> None:
     s = lsm_store(layers=3, parts_per_layer=2)
-    write(s, upserts(range(0, 2), "a"))
-    write(s, upserts(range(2, 4), "a"))
-    write(s, delete(2))
-    assert ids(s) == [0, 1, 3]
+    write(s, upserts(range(0, 4), "a"))
+    write(s, upserts(range(10, 14), "a"))
+    write(s, delete(3))
+    assert ids(s) == [0, 1, 2, 10, 11, 12, 13]
+    assert s.layer_parts() == (0, 1, 0), "the delete stored nothing"
+    assert s.stats().rows == 8, "the dead row stays held in its part"
+    assert s.stats().live_rows == 7, "rows counts held rows, live_rows the live ones"
 
 
 def test_an_empty_batch_adds_no_part_and_fixes_no_schema() -> None:
     s = lsm_store()
     write(s, make_batch([]))
-    assert s.stats().parts == 0
+    assert (s.stats().parts, s.layer_parts()) == (0, (0, 0, 0, 0))
     # A different schema is still accepted: the empty batch fixed nothing.
     write(s, pa.record_batch({"id": pa.array([1], pa.int64()), "op": ["upsert"]}))
+    assert s.stats().parts == 1
     assert s.query(0)[1] == 1
 
 
 def test_an_all_delete_batch_adds_no_part() -> None:
     s = lsm_store()
-    write(s, upserts(range(0, 2), "a"))
-    write(s, delete(0, 9))
-    assert s.stats().parts == 1
-    assert ids(s) == [1]
+    write(s, upserts(range(0, 3), "v"))
+    write(s, delete(1, 7))
+    assert (s.stats().parts, s.layer_parts()) == (1, (1, 0, 0, 0))
+    assert ids(s) == [0, 2]
 
 
 # ---- reads ----
@@ -494,14 +563,13 @@ def test_a_message_whose_second_batch_would_overflow_writes_nothing() -> None:
 
 def test_a_two_batch_first_message_is_checked_and_applied_in_order() -> None:
     s = lsm_store()
-    s.ingest(
-        [
-            upserts(range(0, 2), "a"),
-            make_batch([(1, "n1", "b", "upsert"), (0, "n0", "", "delete")]),
-        ]
+    reordered = make_batch([(1, "a", "v2", "upsert")]).select(
+        ["op", "value", "name", "id"]
     )
+    s.ingest([upserts(range(0, 2), "v1"), reordered])
     check(s)
-    assert values(s) == [(1, "b")]
+    assert values(s) == [(0, "v1"), (1, "v2")]
+    assert s.layer_parts() == (2, 0, 0, 0)
 
 
 def test_a_first_message_whose_batches_disagree_writes_and_fixes_nothing() -> None:
@@ -518,8 +586,9 @@ def test_a_frozen_store_still_reports_an_invalid_message_as_invalid() -> None:
     s = lsm_store(max_rows=1)
     with pytest.raises(StoreFullError):
         s.ingest([upserts(range(0, 2), "a")])
+    no_op = make_batch([(1, "x", "v", "upsert")]).select(["id", "name", "value"])
     with pytest.raises(InvalidBatchError):
-        s.ingest([pa.record_batch({"id": pa.array([1], pa.int64())})])
+        s.ingest([upserts(range(5, 6), "b"), no_op])
     assert s.stats().refused_batches_total == 1
 
 
@@ -571,19 +640,25 @@ def test_dead_rows_count_toward_max_rows() -> None:
 
 def test_a_batch_is_measured_by_the_rows_it_would_store() -> None:
     s = lsm_store(max_rows=3)
-    write(s, upserts(range(0, 2), "a"))
     write(
         s,
         make_batch(
             [
-                (5, "n", "x", "upsert"),
-                (5, "n", "y", "upsert"),
-                (5, "n", "z", "upsert"),
-                (6, "n", "", "delete"),
+                (1, "n", "old", "upsert"),
+                (1, "n", "new", "upsert"),
+                (2, "n", "v", "upsert"),
+                (9, "n", "", "delete"),
             ]
         ),
     )
-    assert values(s) == [(0, "a"), (1, "a"), (5, "z")]
+    assert s.stats().rows == 2
+    write(s, make_batch([(3, "n", "v", "upsert"), (2, "n", "", "delete")]))
+    assert (s.stats().rows, s.stats().live_rows) == (3, 2)
+    # At the cap, a batch that only deletes stores nothing, so it is admitted.
+    write(s, delete(1))
+    assert ids(s) == [3]
+    assert not s.stats().full
+    assert s.stats().refused_batches_total == 0
 
 
 def test_a_first_batch_over_max_rows_fixes_no_schema() -> None:
