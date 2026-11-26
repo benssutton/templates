@@ -68,22 +68,22 @@ public class DataController {
     /**
      * 202 when stored. Every batch of the stream is decoded and validated before any row is
      * written, so a bad or oversized batch (400/422/413 via {@link MalformedBatchExceptionHandler})
-     * stores nothing.
+     * stores nothing. 507 when the store is full ({@link StoreFullExceptionHandler}).
      */
     @Post(
             value = "/ingest",
             consumes = {ARROW_STREAM, MediaType.APPLICATION_OCTET_STREAM})
     @Operation(summary = "Ingest an Arrow IPC stream into the stream store (202)")
     public HttpResponse<IngestAccepted> ingest(@Body byte[] body) {
-        List<LsmRow> rows;
+        List<List<LsmRow>> batches;
         try (var _ = Timed.start("ingest.decode")) {
-            rows = decoder.decodeAll(body);
+            batches = decoder.decodeAll(body);
         } catch (MalformedBatchException.TooLarge | MalformedBatchException.Invalid e) {
             // Only a decoded batch the service refuses counts; an unreadable body (400) does not.
             ingestService.countRejected();
             throw e;
         }
-        ingestService.ingestBatch(rows);
+        ingestService.ingestBatches(batches);
         return HttpResponse.accepted().body(IngestAccepted.INSTANCE);
     }
 }

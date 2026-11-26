@@ -125,7 +125,7 @@ class StreamIngestServiceTest {
         }
 
         @Override
-        public List<LsmRow> decodeAll(byte[] ipcBytes) {
+        public List<List<LsmRow>> decodeAll(byte[] ipcBytes) {
             calls.incrementAndGet();
             return super.decodeAll(ipcBytes);
         }
@@ -227,6 +227,30 @@ class StreamIngestServiceTest {
     void storeErrorFailsForRedelivery() {
         RecordingDelivery d = RecordingDelivery.of(new LsmRow(1, "a", "x", "upsert"));
         assertThat(settle(d, new FailingStore(), settings())).containsExactly("fail");
+    }
+
+    @Test
+    void aFullStoreRejectsAndIsNeverRedelivered() {
+        LsmStore store = new LsmStore(4, 8, 1);
+        RecordingDelivery d =
+                RecordingDelivery.of(
+                        new LsmRow(1, "a", "x", "upsert"), new LsmRow(2, "b", "x", "upsert"));
+        assertThat(settle(d, store, settings())).containsExactly("reject");
+        assertThat(store.stats().full()).isTrue();
+        assertThat(store.query(10).total()).isZero();
+    }
+
+    @Test
+    void aMessageIsWrittenAsOneUnitPerBatch() {
+        LsmStore store = new LsmStore(4, 8, 1_000_000);
+        RecordingDelivery d =
+                new RecordingDelivery(
+                        ArrowBatches.encodeBatches(
+                                List.of(
+                                        List.of(new LsmRow(1, "a", "x", "upsert")),
+                                        List.of(new LsmRow(2, "b", "x", "upsert")))));
+        assertThat(settle(d, store, settings())).containsExactly("accept");
+        assertThat(store.stats().parts()).isEqualTo(2);
     }
 
     /** A store that records the MDC correlation id each write ran under. */

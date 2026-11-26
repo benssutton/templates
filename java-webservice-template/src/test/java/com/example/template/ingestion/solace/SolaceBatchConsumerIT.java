@@ -75,7 +75,10 @@ class SolaceBatchConsumerIT {
     }
 
     private static List<Long> ids(Delivery d) {
-        return SolaceSupport.decoder().decodeAll(d.payload()).stream().map(LsmRow::id).toList();
+        return SolaceSupport.decoder().decodeAll(d.payload()).stream()
+                .flatMap(List::stream)
+                .map(LsmRow::id)
+                .toList();
     }
 
     private Delivery next() throws InterruptedException {

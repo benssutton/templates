@@ -53,8 +53,12 @@ public class ArrowDecoder implements AutoCloseable {
         this.allocator = new RootAllocator(memoryLimitBytes);
     }
 
-    public List<LsmRow> decodeAll(byte[] ipcBytes) {
-        List<LsmRow> rows = new ArrayList<>();
+    /**
+     * One list of rows per Arrow record batch, in stream order: each batch becomes one part of the
+     * store.
+     */
+    public List<List<LsmRow>> decodeAll(byte[] ipcBytes) {
+        List<List<LsmRow>> batches = new ArrayList<>();
         try (BufferAllocator child =
                         allocator.newChildAllocator("decode", 0, allocator.getLimit());
                 ArrowStreamReader reader =
@@ -62,13 +66,13 @@ public class ArrowDecoder implements AutoCloseable {
             VectorSchemaRoot root = readSchema(reader);
             while (loadNextBatch(reader)) {
                 checkSize(root);
-                rows.addAll(decodeRoot(root));
+                batches.add(decodeRoot(root));
             }
         } catch (IOException e) {
             throw new MalformedBatchException.Unreadable(
                     "not an Arrow IPC stream: " + e.getMessage(), e);
         }
-        return rows;
+        return batches;
     }
 
     private void checkSize(VectorSchemaRoot root) {
