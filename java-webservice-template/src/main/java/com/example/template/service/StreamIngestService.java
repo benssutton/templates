@@ -5,6 +5,7 @@ import com.example.template.core.CorrelationId;
 import com.example.template.core.MdcPropagationContext;
 import com.example.template.core.Timed;
 import com.example.template.dto.health.IngestHealth;
+import com.example.template.dto.health.StreamStoreStats;
 import com.example.template.health.IngestHealthProvider;
 import com.example.template.ingestion.ArrowDecoder;
 import com.example.template.ingestion.BatchConsumer;
@@ -364,7 +365,7 @@ public class StreamIngestService implements IngestHealthProvider, AutoCloseable 
                 last,
                 secondsSince != null ? Math.round(secondsSince * 1000.0) / 1000.0 : null,
                 rowsTotal.get(),
-                0L,
+                StreamStoreStats.of(store.stats()),
                 stale);
     }
 

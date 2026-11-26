@@ -211,8 +211,18 @@ class ContractTest extends IntegrationSupport {
                         "last_batch_at",
                         "seconds_since_last_batch",
                         "rows_ingested_total",
-                        "rows_evicted_total",
+                        "store",
                         "stale");
+        assertThat(child(child(status, "ingest"), "store"))
+                .containsOnlyKeys(
+                        "rows",
+                        "live_rows",
+                        "parts",
+                        "max_rows",
+                        "full",
+                        "refused_batches_total",
+                        "merge_failures_total",
+                        "poisoned");
         assertThat(child(status, "requests")).containsOnlyKeys("last_request_at");
         assertThat(child(child(status, "system"), "process"))
                 .containsOnlyKeys("cpu_percent", "memory_rss_bytes", "num_threads", "open_files");

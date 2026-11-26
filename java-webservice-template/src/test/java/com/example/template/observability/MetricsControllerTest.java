@@ -33,6 +33,20 @@ class MetricsControllerTest extends IntegrationSupport {
         assertThat(body).contains("ingest_connection_state{");
         assertThat(body).contains("state=\"connected\"");
         assertThat(body).contains("dependency_up{name=\"postgres\"} 1.0");
+        for (String gauge :
+                new String[] {
+                    "lsm_rows",
+                    "lsm_live_rows",
+                    "lsm_parts",
+                    "lsm_max_rows",
+                    "lsm_full",
+                    "lsm_poisoned"
+                }) {
+            assertThat(body).contains("# TYPE " + gauge + " gauge");
+        }
+        assertThat(body).contains("# TYPE lsm_merge_failures_total counter");
+        assertThat(body).contains("# TYPE lsm_refused_batches_total counter");
+        assertThat(body).doesNotContain("lsm_evicted_rows");
     }
 
     /** /metrics is the one Prometheus endpoint; the built-in /prometheus duplicate is off. */

@@ -167,6 +167,9 @@ public class HealthService {
      * blocks readiness; no special case is needed for it.
      */
     private static boolean ingestUp(IngestHealth ingest, boolean staleFailsReadiness) {
+        if (ingest.store().poisoned()) {
+            return false; // every write is refused until restart; a full store stays ready
+        }
         if (staleFailsReadiness && ingest.stale()) {
             return false;
         }
