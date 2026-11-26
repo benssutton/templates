@@ -140,9 +140,9 @@ template:
     staleness-threshold-seconds: ${INGEST_STALENESS_THRESHOLD_SECONDS:0}
     # Stale ingest fails /health/ready only when this is true.
     stale-fails-readiness: ${INGEST_STALE_FAILS_READINESS:false}
-    lsm-max-rows: ${LSM_MAX_ROWS:1000000}   # retention cap for the LSM store (oldest live rows evicted)
-    lsm-flush-rows: ${LSM_FLUSH_ROWS:1000}   # memtable -> sorted run threshold
-    lsm-compaction-runs: ${LSM_COMPACTION_RUNS:4}   # run count -> full compaction threshold
+    lsm-max-rows: ${LSM_MAX_ROWS:1000000}   # cap on rows held; over it the store freezes (507)
+    lsm-layers: ${LSM_LAYERS:4}   # L: the top layer never merges
+    lsm-parts-per-layer: ${LSM_PARTS_PER_LAYER:8}   # P: a lower layer merges at P parts
     lsm-key-columns: ${LSM_KEY_COLUMNS:id}   # merge key; the Java store supports id only
     decoder-memory-bytes: 268435456   # direct memory bound shared by all Arrow decodes
     retry-base-delay-seconds: ${INGEST_RETRY_BASE_DELAY:1.0}

@@ -96,7 +96,7 @@ public class ArrowDecoder implements AutoCloseable {
                 throw new MalformedBatchException.Invalid(
                         "row " + i + ": op must be one of " + OPS + ", got '" + o + "'");
             }
-            rows.add(new LsmRow(id.get(i), text(name, i), text(value, i), 0, o));
+            rows.add(new LsmRow(id.get(i), text(name, i), text(value, i), o));
         }
         return rows;
     }

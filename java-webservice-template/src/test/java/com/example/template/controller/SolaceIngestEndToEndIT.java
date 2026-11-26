@@ -52,11 +52,11 @@ class SolaceIngestEndToEndIT extends IntegrationSupport {
                 NAMES.topic(),
                 ArrowBatches.encode(
                         List.of(
-                                new LsmRow(1, "alpha", "v1", 0, "upsert"),
-                                new LsmRow(2, "beta", "v1", 0, "upsert"))));
+                                new LsmRow(1, "alpha", "v1", "upsert"),
+                                new LsmRow(2, "beta", "v1", "upsert"))));
         SolaceSupport.publish(
                 NAMES.topic(),
-                ArrowBatches.encode(List.of(new LsmRow(1, "alpha", "v2", 0, "upsert"))));
+                ArrowBatches.encode(List.of(new LsmRow(1, "alpha", "v2", "upsert"))));
 
         // Merged view: two keys, and key 1 holds its newest version.
         await().atMost(30, TimeUnit.SECONDS)

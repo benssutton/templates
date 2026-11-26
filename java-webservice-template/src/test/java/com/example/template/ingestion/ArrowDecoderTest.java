@@ -20,8 +20,8 @@ class ArrowDecoderTest {
         byte[] ipc =
                 ArrowBatches.encode(
                         List.of(
-                                new LsmRow(1, "a", "x", 0, "upsert"),
-                                new LsmRow(2, null, "y", 0, "delete")));
+                                new LsmRow(1, "a", "x", "upsert"),
+                                new LsmRow(2, null, "y", "delete")));
         try (ArrowDecoder decoder = new ArrowDecoder(MIB, 16 * MIB)) {
             List<LsmRow> rows = decoder.decodeAll(ipc);
             assertThat(rows).extracting(LsmRow::id).containsExactly(1L, 2L);

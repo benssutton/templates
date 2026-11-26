@@ -49,9 +49,6 @@ public class MetricsBinder {
                     .description("Ingest HTTP requests and transport deliveries, by outcome")
                     .register(registry);
         }
-        FunctionCounter.builder("lsm_evicted_rows", store, LsmStore::evictedRows)
-                .description("Rows dropped by the LSM store's retention cap")
-                .register(registry);
         String transport = ingest.currentHealth().transport();
         for (ConnectionState state : ConnectionState.values()) {
             Gauge.builder(

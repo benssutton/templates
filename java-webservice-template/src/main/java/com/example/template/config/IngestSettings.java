@@ -26,9 +26,10 @@ import java.util.List;
  *     failures in a row without a successful bind; 0 disables it
  * @param staleFailsReadiness when true, a stale ingest (see {@code stalenessThresholdSeconds})
  *     makes {@code /health/ready} report not ready
- * @param lsmMaxRows retention cap: over it the oldest live rows are evicted and counted
- * @param lsmFlushRows memtable size that triggers a flush to a sorted run
- * @param lsmCompactionRuns run count that triggers a full compaction
+ * @param lsmMaxRows cap on rows held (dead rows included); a message over it is refused whole and
+ *     the store freezes until it is rebuilt
+ * @param lsmLayers L, the number of layers; the top layer never merges
+ * @param lsmPartsPerLayer P: a layer below the top merges once it holds this many parts
  * @param lsmKeyColumns merge key; only {@code id} is supported
  * @param decoderMemoryBytes bound on direct memory held by all concurrent Arrow decodes
  * @param retryBaseDelaySeconds first transport/settlement backoff, doubled per failure
@@ -43,8 +44,8 @@ public record IngestSettings(
         @PositiveOrZero double stalenessThresholdSeconds,
         boolean staleFailsReadiness,
         @Min(1) int lsmMaxRows,
-        @Min(1) int lsmFlushRows,
-        @Min(2) int lsmCompactionRuns,
+        @Min(2) int lsmLayers,
+        @Min(2) int lsmPartsPerLayer,
         @NotEmpty
                 List<@Pattern(regexp = "id", message = "the Java store is keyed by id only") String>
                         lsmKeyColumns,

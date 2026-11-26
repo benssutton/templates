@@ -11,7 +11,7 @@ class PartTest {
     private static Part part(int n) {
         LsmRow[] rows =
                 IntStream.range(0, n)
-                        .mapToObj(i -> new LsmRow(i, "n", "v", 0, "upsert"))
+                        .mapToObj(i -> new LsmRow(i, "n", "v", "upsert"))
                         .toArray(LsmRow[]::new);
         return Part.of(7, rows);
     }

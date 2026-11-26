@@ -28,7 +28,7 @@ class SolaceIngestResilienceIT {
         StreamIngestService svc =
                 new StreamIngestService(
                         consumer,
-                        new LsmStore(1000, 4, 1_000_000),
+                        new LsmStore(4, 8, 1_000_000),
                         SolaceSupport.decoder(),
                         s,
                         shutdown::countDown);
@@ -62,7 +62,7 @@ class SolaceIngestResilienceIT {
         StreamIngestService svc =
                 new StreamIngestService(
                         new SolaceBatchConsumer(s),
-                        new LsmStore(1000, 4, 1_000_000),
+                        new LsmStore(4, 8, 1_000_000),
                         SolaceSupport.decoder(),
                         s,
                         shutdown::countDown);

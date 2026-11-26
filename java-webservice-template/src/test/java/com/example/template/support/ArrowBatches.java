@@ -33,13 +33,13 @@ public final class ArrowBatches {
 
     private ArrowBatches() {}
 
-    /** One record batch; seqno on the input rows is ignored (the store assigns it). */
+    /** One record batch. */
     public static byte[] encode(List<LsmRow> rows) {
         return encodeBatches(List.of(rows));
     }
 
     public static LsmRow row(long id, String op) {
-        return new LsmRow(id, "n" + id, "v" + id, 0, op);
+        return new LsmRow(id, "n" + id, "v" + id, op);
     }
 
     /** One IPC stream holding each list as its own record batch. */

@@ -71,7 +71,7 @@ class SolaceBatchConsumerIT {
     }
 
     private static byte[] oneRow(long id) {
-        return ArrowBatches.encode(List.of(new LsmRow(id, "n", "v", 0, "upsert")));
+        return ArrowBatches.encode(List.of(new LsmRow(id, "n", "v", "upsert")));
     }
 
     private static List<Long> ids(Delivery d) {

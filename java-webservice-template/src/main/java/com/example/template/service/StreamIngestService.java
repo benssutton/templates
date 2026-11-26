@@ -148,7 +148,7 @@ public class StreamIngestService implements IngestHealthProvider, AutoCloseable 
     }
 
     private void record(List<LsmRow> batch) {
-        store.ingest(batch);
+        store.ingest(List.of(batch));
         lastBatchAt = Instant.now();
         rowsTotal.addAndGet(batch.size());
     }
@@ -360,7 +360,7 @@ public class StreamIngestService implements IngestHealthProvider, AutoCloseable 
                 last,
                 secondsSince != null ? Math.round(secondsSince * 1000.0) / 1000.0 : null,
                 rowsTotal.get(),
-                store.evictedRows(),
+                0L,
                 stale);
     }
 

@@ -12,6 +12,6 @@ public class StreamIngestBeans {
     @Singleton
     LsmStore lsmStore(IngestSettings settings) {
         return new LsmStore(
-                settings.lsmFlushRows(), settings.lsmCompactionRuns(), settings.lsmMaxRows());
+                settings.lsmLayers(), settings.lsmPartsPerLayer(), settings.lsmMaxRows());
     }
 }

@@ -32,7 +32,6 @@ class MetricsControllerTest extends IntegrationSupport {
         assertThat(body).doesNotContain("ingest_settlements");
         assertThat(body).contains("ingest_connection_state{");
         assertThat(body).contains("state=\"connected\"");
-        assertThat(body).contains("# TYPE lsm_evicted_rows_total counter");
         assertThat(body).contains("dependency_up{name=\"postgres\"} 1.0");
     }
 
