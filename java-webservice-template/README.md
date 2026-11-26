@@ -33,7 +33,7 @@ tests; inside, it is idiomatic Micronaut.
 | `GET /cache/{key}`, `POST /cache` | RedisJSON values with optional `ttl_seconds` (POST 201, GET 404 when absent) |
 | `GET /data?limit=1..100` | ClickHouse rows ordered by `id` |
 | `GET /data/cache?limit=1..100` | merged LSM view (newest version per key wins, deletes removed), ordered by `id`, rows `{id, name, value}` |
-| `POST /data/ingest` | Arrow IPC stream (`application/octet-stream`), 202 |
+| `POST /data/ingest` | Arrow IPC stream (`application/octet-stream`), 202; 507 when the stream store is full |
 | `GET /health/live`, `/health/ready`, `/health/status` | liveness, readiness (503 when not ready), detailed status |
 | `GET /metrics` | Prometheus text |
 | `/mcp` | MCP tools mirroring the read endpoints |
@@ -123,14 +123,25 @@ non-null; `name`, `value` nullable utf8) land in the LSM store served from
 and answers 413 when a batch's decoded Arrow buffers exceed `max-batch-bytes`. All
 decodes share one Arrow allocator bounded by `decoder-memory-bytes`.
 
-The LSM store is a real in-memory LSM (memtable, sorted runs, full compaction): the newest
-version of a key wins and a `delete` tombstone hides it until compaction drops it. Writes
-flush at `lsm-flush-rows` (`LSM_FLUSH_ROWS`, 1000) and compact at `lsm-compaction-runs`
-(`LSM_COMPACTION_RUNS`, 4); the merge key is `id` only (`LSM_KEY_COLUMNS`). Readers never
-lock: they read an immutable snapshot built from the last write. The store is bounded by
-`lsm-max-rows`: over it everything is compacted and the oldest live rows are evicted,
-counted (`lsm_evicted_rows_total`, `rows_evicted_total` on the ingest health) and logged
-at WARN at most once a minute.
+The LSM store is layered and supersedes on write. Each Arrow record batch becomes one
+id-sorted part in layer 0; when a layer below the top holds `lsm-parts-per-layer`
+(`LSM_PARTS_PER_LAYER`, 8) parts they merge into one part a layer up (`lsm-layers`,
+`LSM_LAYERS`, 4; the top layer never merges). A writer-private index points every id at
+its live row, so a newer version or a `delete` clears the old row's live bit at write
+time, deletes are never stored, and reads never deduplicate. Readers never lock: they
+read an immutable snapshot built from the last write. The merge key is `id` only
+(`LSM_KEY_COLUMNS`).
+
+`lsm-max-rows` (`LSM_MAX_ROWS`) caps the rows held, dead rows still inside parts
+included. A message whose rows would exceed it is refused whole and the store freezes:
+that message and every later one get 507 over HTTP and are REJECTED on the stream, each
+logged once at ERROR as `FATAL:` (key-values `fatal=true`, `held`, `max_rows`, ...),
+while reads keep serving and readiness stays up. `/health/status` shows
+`ingest.store.full`, and `/metrics` shows `lsm_full` and `lsm_refused_batches_total`.
+Only a restart (or a refresh from a persistent store) unfreezes it. Size L, P and the
+cap against batch rate, rebuild frequency and RAM: a merge into the top layer copies up
+to P^(L-1) batches' rows before freeing the old parts. A write that fails mid-commit
+poisons the store (`lsm_poisoned`, readiness down) until restart.
 
 **Solace (`INGEST_TRANSPORT=solace`).** `SolaceBatchConsumer` binds a durable exclusive
 queue (`SOLACE_QUEUE`, one per replica), created on start with the topic subscription,
@@ -142,8 +153,9 @@ once after the write:
 | Written to the store | ACCEPTED |
 | Store write or decode memory failed | FAILED: redelivered after a jittered, doubling backoff (`retry-base-delay-seconds` to `retry-max-delay-seconds`) |
 | Over `max-batch-bytes` (checked before decoding), not Arrow IPC, or invalid | REJECTED: never redelivered |
+| Store full (`lsm-max-rows` reached; refused whole) | REJECTED: never redelivered; logged FATAL |
 
-Outcomes are counted in `ingest_outcomes_total{outcome=accepted|failed|rejected}`, which also counts HTTP `POST /data/ingest` requests (accepted, or rejected on a 4xx decode error). `ingest_connection_state{transport,state}` is 1 for the transport's current state (`connected`, `reconnecting`, `down`). Auto-created queues have
+Outcomes are counted in `ingest_outcomes_total{outcome=accepted|failed|rejected}`, which also counts HTTP `POST /data/ingest` requests (accepted, or rejected on a 4xx decode error or a 507 full store). `ingest_connection_state{transport,state}` is 1 for the transport's current state (`connected`, `reconnecting`, `down`). Auto-created queues have
 unlimited redelivery and no dead-message queue; production queues should set both.
 
 The consumer connects lazily inside the ingest loop, so the app comes up live with
@@ -188,6 +200,8 @@ mounted at `/app/certs`; real deployments mount their own. Compose opts into
 
 ## Design choices
 1. **Single-column LSM key**: the merge key is `id` only (`LSM_KEY_COLUMNS` accepts just `id`).
+   The decoder refuses a null `id` or `op` (422), so the store never sees one.
+   A full store freezes instead of dropping old rows: it goes stale, never partly updated.
 2. **Stateless MCP transport** (micronaut-mcp's stateless Streamable HTTP: JSON responses,
    no sessions).
 3. **Lazy Solace connect** (above): startup does not wait for the broker.

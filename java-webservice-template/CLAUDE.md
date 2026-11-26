@@ -26,7 +26,7 @@ core/          correlation id (CorrelationId rule, MDC propagation), Server-Timi
 health/        DependencyHealthProbe + PingProbe + DependencyProbes (one probe per store)
 service/       Config/Cache/Data/CachedData/Health services, StreamIngestService (ingest loop + settlement)
 ingestion/     BatchConsumer (noop default, solace), Delivery (raw payload), ArrowDecoder (shared bounded allocator)
-persistence/   Postgres repo (Flyway db/postgres), ClickHouse repo + ClickHouseMigrations (db/clickhouse), Redis factory, LsmStore
+persistence/   Postgres repo (Flyway db/postgres), ClickHouse repo + ClickHouseMigrations (db/clickhouse), Redis factory, LsmStore (layered, freezes when full) + Part
 observability/ MetricsBinder (gauges/counters, registered once), /metrics
 mcp/           @Tool methods mirroring the REST reads, Host/Origin allow-list filter
 src/test/.../support/    IntegrationSupport (PG+CH+Redis), SolaceSupport + Semp, TestSettings, ArrowBatches

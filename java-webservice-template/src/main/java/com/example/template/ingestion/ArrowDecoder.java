@@ -37,7 +37,7 @@ import org.apache.arrow.vector.ipc.ArrowStreamReader;
 @Singleton
 public class ArrowDecoder implements AutoCloseable {
 
-    /** Allowed values of the op column: an upsert or a delete tombstone. */
+    /** Allowed values of the op column: an upsert or a delete. */
     public static final Set<String> OPS = Set.of("upsert", "delete");
 
     private final long maxBatchBytes;
