@@ -82,7 +82,7 @@ and any shutdown closes them.
 | **Postgres** (asyncpg, no ORM; pgvector image, `vector` extension enabled) | Transactional config store | [postgres_client.py](persistence/transaction_store/postgres/postgres_client.py) | [services/config.py](services/config.py) |
 | **ClickHouse** (clickhouse-connect async) | Analytics / columnar reads | [clickhouse_client.py](persistence/analytics_store/clickhouse/clickhouse_client.py) | [services/data.py](services/data.py) |
 | **Redis** (redis-py async, RedisJSON) | Cache store | [redis_client.py](persistence/cache_store/redis/redis_client.py) | [services/cache.py](services/cache.py) |
-| **In-memory LSM store** | Hot cache of streamed record batches, queryable over REST | [lsm_store.py](persistence/stream_store/lsm_store.py) | [services/stream_ingest.py](services/stream_ingest.py) |
+| **In-memory LSM store** | Layered, supersede-on-write store of streamed Arrow batches; freezes when LSM_MAX_ROWS is reached | [lsm/](persistence/stream_store/lsm/) | [services/stream_ingest.py](services/stream_ingest.py) |
 
 **Migrations.** Numbered SQL files in [migrations/postgres](migrations/postgres)
 and [migrations/clickhouse](migrations/clickhouse) are applied at startup by
@@ -114,15 +114,29 @@ into the LSM store; `/data/cache` serves them.
   | Written | ACCEPTED (acked) |
   | Store write raised | FAILED: redelivered, with an increasing backoff between redeliveries |
   | Not Arrow IPC / missing key columns / schema conflicting with the store's / over `max_ingest_batch_bytes` (any batch in the message) | REJECTED before any write: never redelivered (DMQ if configured) |
+  | Store full (LSM_MAX_ROWS reached; refused whole) | REJECTED: never redelivered; logged FATAL |
+  | Store poisoned by a failed write | FAILED: redelivered; readiness down |
 
   Auto-created queues use Solace's default unlimited max-redelivery and have no
   dead-message queue; production should configure both.
-- **Schema.** The first accepted batch fixes the store's Arrow schema; a later
-  batch with an extra column or a different dtype is refused (422 / REJECTED)
-  instead of breaking every later flush and query.
+- **Schema.** The first non-empty batch fixes the store's Arrow schema; later
+  batches must match it by column name and type (order free). A batch missing
+  the key or op columns, with duplicate names, a `_live` column or a
+  floating-point key is refused (422 / REJECTED).
+- **Stream store.** Each batch becomes one key-sorted part in layer 0; when a
+  layer below the top holds `LSM_PARTS_PER_LAYER` parts they merge into one part
+  a layer up (`LSM_LAYERS` layers; the top never merges). A newer version or a
+  delete clears the old row's live bit at write time, so reads never
+  deduplicate. `LSM_MAX_ROWS` caps rows held, dead rows included: a message that
+  would exceed it is refused whole, the store freezes (507, REJECTED, a `FATAL:`
+  log line, `ingest.store.full` on `/health/status`, `lsm_full` on `/metrics`),
+  and reads keep serving until the store is rebuilt. Size L, P and the cap
+  against batch rate, rebuild frequency and RAM: a merge into the top layer
+  copies up to P^(L-1) batches' rows before freeing the old parts.
 - **HTTP ingest.** [`POST /data/ingest`](routers/data.py) takes an Arrow IPC
   stream (decoded off the event loop): 202 when every batch is written, 400 for an
-  unreadable body, 413 for an oversized batch, 422 for an unmergeable one, and
+  unreadable body, 413 for an oversized batch, 422 for an unmergeable one, 507
+  once the store is full, and
   nothing is written unless all batches pass.
 - **Recovery after a terminal interruption.** The SDK reconnects forever, so a
   partition is normally healed by the SDK. If it reports a terminal interruption,

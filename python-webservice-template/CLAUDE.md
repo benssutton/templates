@@ -99,17 +99,23 @@ Postgres runs all pending files in one transaction under the advisory lock
 (`SCHEMA_LOCK_ID`). ClickHouse files must be one idempotent
 statement each (no transactions or locks there).
 
-**LSM store.** Single logical writer: `ingest()` holds a `threading.Lock` for the
-whole write, so HTTP worker threads and the transport thread can both call it.
-Readers take no lock (atomic snapshot swap). The first accepted batch fixes the
-schema; `validate()` refuses a conflicting one. Tombstones are reclaimed only at
-full compaction.
+**LSM store.** `persistence/stream_store/lsm/`: `store.py` (writer, layers,
+cascade, admission), `part.py` (immutable batch + copy-on-write `live` bitmap),
+`kernels.py` (conform, prepare, merge), `read.py` (k-way merge). One logical
+writer: `ingest(batches)` holds a `threading.Lock` for the whole message, so HTTP
+worker threads and the transport thread can both call it; readers take no lock
+(atomic snapshot swap). Every fallible step runs before the first state change;
+an exception after it poisons the store (`StorePoisonedError`, readiness down).
+`LSM_MAX_ROWS` caps rows held: a message over it raises `StoreFullError` and
+freezes the store for good (507 / REJECTED). Unit tests use `tests/support/store.py`
+`lsm_store(...)` and call `check(s)` after every write.
 
-**Ingest policy.** `StreamIngestService._write_all` checks every batch (decoded
-size against `max_ingest_batch_bytes`, then `LSMStore.validate`) before writing
-any; HTTP maps refusals to 413/422, Solace to REJECTED. Settlement: ACCEPTED after
-the write, FAILED (redelivered with backoff) when the write raises, REJECTED for
-unreadable, unmergeable or oversized messages. The HTTP body limit
+**Ingest policy.** `StreamIngestService._write_all` checks every batch's decoded
+size against `max_ingest_batch_bytes`, then `LSMStore.validate(batches)`, then
+writes the whole message with one `LSMStore.ingest(batches)`; HTTP maps refusals
+to 413/422/507, Solace to REJECTED. Settlement: ACCEPTED after the write,
+FAILED (redelivered with backoff) when the write raises, REJECTED for unreadable,
+unmergeable or oversized messages and for a full store. The HTTP body limit
 (`max_request_body_bytes`) is separate and enforced by the body-limit middleware.
 
 **Solace.** One durable exclusive queue per replica. The SDK reconnects forever;
