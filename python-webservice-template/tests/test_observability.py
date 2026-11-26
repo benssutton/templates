@@ -270,7 +270,9 @@ async def test_streaming_assigns_distinct_per_message_ids(
             for batch in BATCHES:
                 solace_publisher.publish_batch(batch)
             await poll_cache(client, expected_total=4)
-    ingest_logs = [r for r in cid_caplog.records if "ingested batch" in r.getMessage()]
+    ingest_logs = [
+        r for r in cid_caplog.records if "ingested message" in r.getMessage()
+    ]
     cids = {r.correlation_id for r in ingest_logs}
     assert len(ingest_logs) == 3
     assert "-" not in cids  # every message got a real ID
