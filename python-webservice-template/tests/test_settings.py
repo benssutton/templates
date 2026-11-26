@@ -1,7 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from settings import Settings
+from persistence.stream_store.lsm.kernels import RESERVED_KEY_COLUMNS
+from settings import RESERVED_LSM_KEY_COLUMNS, Settings
 
 
 @pytest.mark.parametrize(
@@ -51,3 +52,8 @@ def test_lsm_defaults() -> None:
     s = Settings()
     assert (s.lsm_layers, s.lsm_parts_per_layer, s.lsm_max_rows) == (4, 8, 1_000_000)
     assert s.lsm_key_columns == ["id"]
+
+
+def test_settings_reserve_the_same_key_columns_as_the_store() -> None:
+    # Settings keep their own copy so they import nothing from the store.
+    assert RESERVED_LSM_KEY_COLUMNS == RESERVED_KEY_COLUMNS

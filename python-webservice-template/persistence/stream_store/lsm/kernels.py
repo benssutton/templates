@@ -96,19 +96,48 @@ def conform(
     return schema, pa.RecordBatch.from_arrays(columns, schema=schema)
 
 
+def _is_text(t: pa.DataType) -> bool:
+    return pa.types.is_string(t) or pa.types.is_large_string(t)
+
+
 def trial(batch: pa.RecordBatch, key_columns: Sequence[str]) -> None:
-    """Run the write kernels once on a batch that would fix the schema, so a key
-    or op type they cannot handle is refused now instead of failing every later
-    write and merge."""
+    """Refuse a batch that would fix the schema if its key or op types are ones
+    the write kernels cannot handle for every value, then run the kernels once,
+    so a bad type fails now instead of on some later batch or merge."""
     for k in key_columns:
-        if pa.types.is_floating(batch.schema.field(k).type):
+        key_type = batch.schema.field(k).type
+        if pa.types.is_floating(key_type):
             raise InvalidBatchError(
                 f"batch cannot be merged: key column '{k}' is floating-point "
                 "(NaN has no reliable equality or order)"
             )
+        if pa.types.is_nested(key_type):
+            # Values become dicts or lists, which cannot key the index.
+            raise InvalidBatchError(
+                f"batch cannot be merged: key column '{k}' has nested type {key_type}"
+            )
+    op_type = batch.schema.field(OP_COLUMN).type
+    if not (
+        _is_text(op_type)
+        or (pa.types.is_dictionary(op_type) and _is_text(op_type.value_type))
+    ):
+        # Binary would cast to text only while every value is valid UTF-8.
+        raise InvalidBatchError(
+            f"batch cannot be merged: column '{OP_COLUMN}' must be a string, "
+            f"got {op_type}"
+        )
+    checked_prepare(batch, key_columns)
     try:
-        prepare(batch, key_columns)
         _sorted(batch, key_columns)
+    except (pa.ArrowException, TypeError, ValueError) as exc:
+        raise InvalidBatchError(f"batch cannot be merged: {exc}") from exc
+
+
+def checked_prepare(batch: pa.RecordBatch, key_columns: Sequence[str]) -> Prepared:
+    """`prepare`, with any failure of its kernels on this batch's values refused
+    as invalid: retrying the same message cannot succeed."""
+    try:
+        return prepare(batch, key_columns)
     except InvalidBatchError:
         raise
     except (pa.ArrowException, TypeError, ValueError) as exc:

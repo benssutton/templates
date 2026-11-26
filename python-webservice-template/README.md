@@ -132,7 +132,10 @@ into the LSM store; `/data/cache` serves them.
   log line, `ingest.store.full` on `/health/status`, `lsm_full` on `/metrics`),
   and reads keep serving until the store is rebuilt. Size L, P and the cap
   against batch rate, rebuild frequency and RAM: a merge into the top layer
-  copies up to P^(L-1) batches' rows before freeing the old parts.
+  copies up to P^(L-1) batches' rows before freeing the old parts. That merge
+  runs under the writer lock and takes hundreds of milliseconds at the default
+  sizes (about 300 ms for 512 batches of 1k rows), so ingest latency spikes
+  while it runs.
 - **HTTP ingest.** [`POST /data/ingest`](routers/data.py) takes an Arrow IPC
   stream (decoded off the event loop): 202 when every batch is written, 400 for an
   unreadable body, 413 for an oversized batch, 422 for an unmergeable one, 507

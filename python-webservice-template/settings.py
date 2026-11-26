@@ -5,6 +5,10 @@ from typing import Annotated, Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+# Key columns the LSM store cannot key on: it drops `op` and `seqno` from parts
+# and refuses a `_live` column. A copy, so settings import nothing from the store.
+RESERVED_LSM_KEY_COLUMNS = frozenset({"op", "seqno", "_live"})
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -79,9 +83,7 @@ class Settings(BaseSettings):
     @field_validator("lsm_key_columns")
     @classmethod
     def _no_reserved_key_columns(cls, columns: list[str]) -> list[str]:
-        # The store drops `op` and `seqno` from parts and refuses `_live` in a
-        # batch, so a key on any of them fails every write.
-        reserved = sorted({"op", "seqno", "_live"}.intersection(columns))
+        reserved = sorted(RESERVED_LSM_KEY_COLUMNS.intersection(columns))
         if reserved:
             raise ValueError(
                 f"lsm_key_columns must not name reserved columns: {reserved}"

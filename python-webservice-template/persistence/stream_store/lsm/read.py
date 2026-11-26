@@ -4,6 +4,7 @@ import heapq
 from collections.abc import Sequence
 from typing import Any
 
+import polars as pl
 import pyarrow as pa
 
 from persistence.stream_store.lsm.kernels import sort_key
@@ -32,14 +33,22 @@ def ordered_live(parts: Sequence[Part], limit: int) -> list[tuple[int, int]]:
     return picks
 
 
+def _to_dicts(batch: pa.RecordBatch) -> list[dict[str, Any]]:
+    frame = pl.from_arrow(batch)
+    assert isinstance(frame, pl.DataFrame)  # a batch never converts to a Series
+    return frame.to_dicts()
+
+
 def gather(parts: Sequence[Part], picks: list[tuple[int, int]]) -> list[dict[str, Any]]:
     """The rows at `picks` as dicts, in pick order: one `take` per part. Picks of
-    one part come in row order, so each part's rows are consumed in turn."""
+    one part come in row order, so each part's rows are consumed in turn.
+    Polars converts the rows: pyarrow alone cannot turn a nanosecond temporal
+    value into a Python object (polars truncates it to microseconds)."""
     by_part: dict[int, list[int]] = {}
     for i, row in picks:
         by_part.setdefault(i, []).append(row)
     fetched = {
-        i: iter(parts[i].batch.take(pa.array(rows, pa.int64())).to_pylist())
+        i: iter(_to_dicts(parts[i].batch.take(pa.array(rows, pa.int64()))))
         for i, rows in by_part.items()
     }
     return [next(fetched[i]) for i, _ in picks]

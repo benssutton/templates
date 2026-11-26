@@ -51,10 +51,10 @@ from persistence.stream_store.lsm.kernels import (
     OP_COLUMN,
     RESERVED_KEY_COLUMNS,
     Prepared,
+    checked_prepare,
     conform,
     key_tuples,
     merge_parts,
-    prepare,
     quoted,
     trial,
 )
@@ -201,6 +201,8 @@ class LSMStore:
         return self._snapshot.layer_parts
 
     def stats(self) -> StoreStats:
+        # Lock-free: the fields may mix two writes, which health and
+        # metrics tolerate.
         snap = self._snapshot
         return StoreStats(
             rows=snap.held_rows,
@@ -256,7 +258,7 @@ class LSMStore:
         if self._full:
             # Frozen: skip the sort and key work for a message refused anyway.
             raise self._refuse(len(checked), rows, stored=None)
-        prepared = [prepare(b, self._config.key_columns) for b in checked]
+        prepared = [checked_prepare(b, self._config.key_columns) for b in checked]
         # Counted before any of the message's superseded rows are freed.
         stored = sum(p.stored.num_rows for p in prepared)
         if w.held_rows() + stored > self._config.max_rows:

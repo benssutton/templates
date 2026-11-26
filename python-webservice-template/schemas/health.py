@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 DependencyStatus = Literal["up", "down"]
 ConnectionStateName = Literal["connected", "reconnecting", "down"]
@@ -41,7 +41,7 @@ class IngestHealth(BaseModel):
     seconds_since_last_batch: float | None = None
     rows_ingested_total: int = 0
     stale: bool = False
-    store: StreamStoreStats = StreamStoreStats()
+    store: StreamStoreStats = Field(default_factory=StreamStoreStats)
 
 
 class CheckResult(BaseModel):

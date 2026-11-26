@@ -7,6 +7,7 @@ tests call it after every write (through `write`).
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from typing import Any
 
 import pyarrow as pa
@@ -174,26 +175,76 @@ def test_a_nanosecond_temporal_key_with_sub_microsecond_values_works(
     assert got == [(1, "b"), (2, "new"), (3, "a")]
 
 
-def test_a_value_error_in_the_trial_is_an_invalid_batch(monkeypatch) -> None:
-    def fails(*_: object) -> None:
-        raise ValueError("not convertible")
-
-    monkeypatch.setattr(kernels, "prepare", fails)
+def test_a_nested_key_is_refused_on_the_first_batch() -> None:
+    s = lsm_store()
+    # A null struct is hashable as None, so only the type rule catches it here;
+    # a later {"a": 1} would be an unhashable dict.
+    struct_key = pa.record_batch(
+        {"id": pa.array([None], pa.struct([("a", pa.int64())])), "op": ["upsert"]}
+    )
     with pytest.raises(
-        InvalidBatchError, match=r"^batch cannot be merged: not convertible$"
+        InvalidBatchError, match=r"^batch cannot be merged: key column 'id'"
     ):
-        lsm_store().ingest([upserts(range(0, 1), "a")])
+        s.ingest([struct_key])
+    assert s._snapshot.schema is None
+    assert s.query(0) == ([], 0)
 
 
-def test_an_invalid_batch_error_in_the_trial_passes_through_unchanged(
-    monkeypatch,
-) -> None:
-    def refuses(*_: object) -> None:
-        raise InvalidBatchError("kept as is")
+def test_a_binary_op_column_is_refused_on_the_first_batch() -> None:
+    s = lsm_store()
+    binary_op = pa.record_batch(
+        {"id": pa.array([1], pa.int64()), "op": pa.array([b"upsert"], pa.binary())}
+    )
+    with pytest.raises(
+        InvalidBatchError, match=r"^batch cannot be merged: column 'op'"
+    ):
+        s.ingest([binary_op])
+    assert s._snapshot.schema is None
+    # The same batch inside a two-batch message refuses the whole message.
+    later_bad = pa.record_batch(
+        {"id": pa.array([2], pa.int64()), "op": pa.array([b"\xff"], pa.binary())}
+    )
+    with pytest.raises(InvalidBatchError):
+        s.ingest([binary_op, later_bad])
+    assert s.query(0) == ([], 0)
 
-    monkeypatch.setattr(kernels, "prepare", refuses)
-    with pytest.raises(InvalidBatchError, match=r"^kept as is$"):
-        lsm_store().ingest([upserts(range(0, 1), "a")])
+
+def test_a_dictionary_encoded_string_op_is_accepted() -> None:
+    s = lsm_store()
+    op = pa.array(["upsert", "delete", "upsert"]).dictionary_encode()
+    write(s, pa.record_batch({"id": pa.array([1, 2, 3], pa.int64()), "op": op}))
+    assert ids(s) == [1, 3]
+
+
+def test_checked_prepare_refuses_data_the_kernels_cannot_handle() -> None:
+    # Batches the type rules would refuse first; here they reach prepare
+    # directly, as a batch would if a type rule were missing.
+    bad_utf8 = pa.record_batch(
+        {"id": pa.array([1], pa.int64()), "op": pa.array([b"\xff"], pa.binary())}
+    )
+    with pytest.raises(InvalidBatchError, match=r"^batch cannot be merged: "):
+        kernels.checked_prepare(bad_utf8, ["id"])
+    unhashable = pa.record_batch(
+        {"id": pa.array([{"a": 1}], pa.struct([("a", pa.int64())])), "op": ["upsert"]}
+    )
+    with pytest.raises(InvalidBatchError, match=r"^batch cannot be merged: "):
+        kernels.checked_prepare(unhashable, ["id"])
+
+
+def test_a_sub_microsecond_data_column_is_served() -> None:
+    s = lsm_store()
+    batch = pa.record_batch(
+        {
+            "id": pa.array([1], pa.int64()),
+            "ts": pa.array([1_000_000_001], pa.timestamp("ns")),
+            "op": ["upsert"],
+        }
+    )
+    write(s, batch)
+    [row], total = s.query(0)
+    assert total == 1
+    assert row["id"] == 1
+    assert row["ts"] == datetime(1970, 1, 1, 0, 0, 1)
 
 
 def test_an_incoming_seqno_column_is_dropped() -> None:
@@ -516,13 +567,14 @@ def test_readers_see_a_consistent_snapshot_while_the_writer_merges() -> None:
             seen.append(total)
             started.set()
 
-    reader = threading.Thread(target=read)
+    reader = threading.Thread(target=read, daemon=True)
     reader.start()
     started.wait(5)
     for n in range(300):
         s.ingest([upserts(range(2 * n, 2 * n + 2), "a")])
     done.set()
     reader.join(10)
+    assert not reader.is_alive(), "the reader never finished"
     assert not torn, torn[:1]
     assert seen[0] == 0 and seen == sorted(seen)
     check(s)
@@ -542,7 +594,9 @@ def test_concurrent_ingest_loses_no_rows() -> None:
             s.ingest([upserts(range(base, base + 2), "a")])
 
     with ThreadPoolExecutor(max_workers=writers) as pool:
-        list(pool.map(run, range(writers)))
+        futures = [pool.submit(run, w) for w in range(writers)]
+        for f in futures:
+            f.result(timeout=30)  # surfaces a writer's exception; bounds a deadlock
     check(s)
     assert s.query(0)[1] == writers * batches_per_writer * 2
 
