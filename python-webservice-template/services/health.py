@@ -102,6 +102,8 @@ class HealthService:
         return self._ingest.health_check()
 
     def _ingest_status(self, ingest: IngestHealth) -> Literal["up", "down"]:
+        if ingest.store.poisoned:
+            return "down"
         if ingest.connection_state != "connected":
             return "down"
         if ingest.stale and self.settings.ingest_stale_fails_readiness:

@@ -4,8 +4,8 @@ import logging
 import os
 import signal
 import threading
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 
@@ -15,9 +15,13 @@ from core.boundary_timing import timed
 from core.correlation import correlation_id_var, new_id, set_correlation_id
 from core.retry import jittered
 from ingestion.base import BatchConsumer, ConnectionState, Delivery
-from persistence.stream_store.lsm_store import InvalidBatchError, LSMStore
+from persistence.stream_store.lsm import (
+    InvalidBatchError,
+    LSMStore,
+    StoreFullError,
+)
 from schemas.data import DataRowResponse, DataRowsResponse
-from schemas.health import IngestHealth
+from schemas.health import IngestHealth, StreamStoreStats
 from settings import Settings
 
 log = logging.getLogger(__name__)
@@ -113,36 +117,37 @@ class StreamIngestService:
                 )
             self._thread = None
 
-    def _check(self, batch: pa.RecordBatch) -> None:
-        """Raise BatchTooLargeError or InvalidBatchError if the batch must be
-        refused. Measures decoded Arrow nbytes."""
+    def _check(self, batches: Sequence[pa.RecordBatch]) -> None:
+        """Raise BatchTooLargeError or InvalidBatchError if the message must be
+        refused. Measures decoded Arrow nbytes per batch, then the store's rules
+        over the whole message."""
         max_bytes = self._settings.max_ingest_batch_bytes
-        if batch.nbytes > max_bytes:
-            log.error(
-                "refusing ingest batch: %d bytes exceeds max_ingest_batch_bytes (%d)",
-                batch.nbytes,
-                max_bytes,
-            )
-            raise BatchTooLargeError(
-                f"batch of {batch.nbytes} bytes exceeds the {max_bytes}-byte limit"
-            )
-        self._store.validate(batch)
+        for batch in batches:
+            if batch.nbytes > max_bytes:
+                log.error(
+                    "refusing ingest batch: %d bytes exceeds max_ingest_batch_bytes (%d)",
+                    batch.nbytes,
+                    max_bytes,
+                )
+                raise BatchTooLargeError(
+                    f"batch of {batch.nbytes} bytes exceeds the {max_bytes}-byte limit"
+                )
+        self._store.validate(batches)
 
-    def _write(self, batch: pa.RecordBatch) -> None:
-        self._store.ingest(batch)
+    def _write(self, batches: Sequence[pa.RecordBatch]) -> None:
+        """The store writes the whole message or none of it."""
+        self._store.ingest(batches)
+        rows = sum(b.num_rows for b in batches)
         self._last_batch_at = datetime.now(UTC)
         with self._counts_lock:
-            self._rows_total += batch.num_rows
-        log.debug("ingested batch: rows=%d", batch.num_rows)
+            self._rows_total += rows
+        log.debug("ingested message: batches=%d rows=%d", len(batches), rows)
 
-    def _write_all(self, batches: list[pa.RecordBatch]) -> None:
-        """All-or-nothing for refusals: every batch is checked before any is
-        written. An unexpected write error can still leave earlier batches
-        written; a retry re-applies them, harmless under newest-wins merge."""
-        for batch in batches:
-            self._check(batch)
-        for batch in batches:
-            self._write(batch)
+    def _write_all(self, batches: Sequence[pa.RecordBatch]) -> None:
+        """Check the whole message, then write it under the store's lock: all
+        its batches or none."""
+        self._check(batches)
+        self._write(batches)
 
     def _decide(self, delivery: Delivery) -> _Outcome:
         """Write every batch and decide the outcome. Never settles: the caller
@@ -154,6 +159,8 @@ class StreamIngestService:
         except InvalidBatchError:
             log.exception("rejecting unmergeable message")
             return _Outcome.REJECT
+        except StoreFullError:
+            return _Outcome.REJECT  # the store logged the FATAL line
         except Exception:
             log.exception("ingest failed; message will be redelivered")
             return _Outcome.FAIL
@@ -285,7 +292,11 @@ class StreamIngestService:
             ),
             rows_ingested_total=self._rows_total,
             stale=stale,
+            store=self.store_stats(),
         )
+
+    def store_stats(self) -> StreamStoreStats:
+        return StreamStoreStats(**asdict(self._store.stats()))
 
     async def get_data(self, limit: int) -> DataRowsResponse:
         async with timed("lsm.query"):
@@ -295,12 +306,13 @@ class StreamIngestService:
         )
 
     async def ingest_batches(self, batches: list[pa.RecordBatch]) -> None:
-        """Check every batch, then write them all (see _write_all). Raises
-        BatchTooLargeError or InvalidBatchError with nothing written."""
+        """Check, then write the whole message (see _write_all). Raises
+        BatchTooLargeError, InvalidBatchError or StoreFullError with nothing
+        written."""
         try:
             async with timed("ingest.lsm_write"):
                 await asyncio.to_thread(self._write_all, batches)
-        except (BatchTooLargeError, InvalidBatchError):
+        except (BatchTooLargeError, InvalidBatchError, StoreFullError):
             self._count(_Outcome.REJECT)
             raise
         except Exception:

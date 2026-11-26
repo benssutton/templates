@@ -8,12 +8,12 @@ from solace.messaging.messaging_service import MessagingService, ServiceEvent
 
 from ingestion.base import ConnectionState
 from ingestion.solace.client import SolaceBatchConsumer, _Session, _StateListener
-from persistence.stream_store.lsm_store import LSMStore
 from services.stream_ingest import StreamIngestService
 from settings import Settings
 from tests.publishers.batches import make_batch
 from tests.support.settings import solace_overrides
 from tests.support.solace import broker_paused, create_endpoint_denied_user
+from tests.support.store import lsm_store
 from tests.support.wait import eventually
 
 # The listeners ignore the event payload; a real ServiceEvent needs a live broker.
@@ -80,7 +80,7 @@ async def test_ingest_health_tracks_freshness_after_ingest():
         ingest_transport="noop", ingest_staleness_threshold_seconds=None
     )
     svc = StreamIngestService(
-        _FakeConsumer(ConnectionState.CONNECTED), LSMStore(100, 4), settings
+        _FakeConsumer(ConnectionState.CONNECTED), lsm_store(), settings
     )
 
     before = svc.health_check()
@@ -100,7 +100,7 @@ async def test_disconnect_watchdog_invokes_shutdown_hook():
     settings = Settings(ingest_transport="noop", ingest_max_disconnect_seconds=0.2)
     svc = StreamIngestService(
         _FakeConsumer(ConnectionState.DOWN),
-        LSMStore(100, 4),
+        lsm_store(),
         settings,
         shutdown_hook=triggered.set,
     )
@@ -161,7 +161,7 @@ async def test_watchdog_requests_shutdown_when_broker_unreachable(
     )
     async with SolaceBatchConsumer(settings) as consumer:
         svc = StreamIngestService(
-            consumer, LSMStore(100, 4), settings, shutdown_hook=triggered.set
+            consumer, lsm_store(), settings, shutdown_hook=triggered.set
         )
         async with svc:
             # Precondition: connected before the partition, so only the pause
@@ -198,7 +198,7 @@ async def test_repeated_bind_denial_requests_shutdown(
     )
     async with SolaceBatchConsumer(settings) as consumer:
         svc = StreamIngestService(
-            consumer, LSMStore(100, 4), settings, shutdown_hook=triggered.set
+            consumer, lsm_store(), settings, shutdown_hook=triggered.set
         )
         with caplog.at_level(logging.CRITICAL, logger="services.stream_ingest"):
             async with svc:

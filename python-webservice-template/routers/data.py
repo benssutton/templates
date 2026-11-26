@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from core.boundary_timing import timed
 from core.dependencies import DataServiceDep, StreamIngestServiceDep
-from persistence.stream_store.lsm_store import InvalidBatchError
+from persistence.stream_store.lsm import InvalidBatchError, StoreFullError
 from schemas.data import DataRowsResponse, IngestAccepted
 from services.stream_ingest import BatchTooLargeError
 
@@ -66,4 +66,7 @@ async def ingest_batch(request: Request, svc: StreamIngestServiceDep) -> IngestA
         raise HTTPException(status_code=413, detail="Payload Too Large") from exc
     except InvalidBatchError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except StoreFullError as exc:
+        # The message holds only counts: safe to return.
+        raise HTTPException(status_code=507, detail=str(exc)) from exc
     return IngestAccepted()

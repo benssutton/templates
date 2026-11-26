@@ -22,7 +22,7 @@ from ingestion.solace.client import SolaceBatchConsumer
 from mcp_routers import tools
 from persistence.analytics_store.clickhouse.clickhouse_client import ClickHouseClient
 from persistence.cache_store.redis.redis_client import RedisClient
-from persistence.stream_store.lsm_store import LSMStore
+from persistence.stream_store.lsm import LsmConfig, LSMStore
 from persistence.transaction_store.postgres.postgres_client import PostgresClient
 from routers import cache, config, data, health, metrics
 from schemas.root import RootInfo
@@ -71,9 +71,12 @@ def create_lifespan(
                 _CONSUMERS[settings.ingest_transport](settings)
             )
             store = LSMStore(
-                flush_rows=settings.lsm_flush_rows,
-                compaction_runs=settings.lsm_compaction_runs,
-                key_columns=settings.lsm_key_columns,
+                LsmConfig(
+                    layers=settings.lsm_layers,
+                    parts_per_layer=settings.lsm_parts_per_layer,
+                    max_rows=settings.lsm_max_rows,
+                    key_columns=tuple(settings.lsm_key_columns),
+                )
             )
             ingest = await stack.enter_async_context(
                 StreamIngestService(consumer, store, settings)

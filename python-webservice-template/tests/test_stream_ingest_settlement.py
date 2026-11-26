@@ -4,14 +4,16 @@ real ingest loop with a scripted (non-mock) consumer and real LSMStores."""
 import asyncio
 import threading
 import time
+from collections.abc import Sequence
 
 import pyarrow as pa
 
 from ingestion.base import ConnectionState, Delivery, OnBound
-from persistence.stream_store.lsm_store import LSMStore
+from persistence.stream_store.lsm import LSMStore
 from services.stream_ingest import StreamIngestService
 from settings import Settings
 from tests.publishers.batches import make_batch
+from tests.support.store import lsm_store
 from tests.support.wait import eventually
 
 
@@ -39,7 +41,7 @@ class _FailingStore(LSMStore):
     """A real store whose write raises: stands in for an unexpected,
     possibly transient storage error."""
 
-    def ingest(self, batch: pa.RecordBatch) -> None:
+    def ingest(self, batches: Sequence[pa.RecordBatch]) -> None:
         raise RuntimeError("simulated storage failure")
 
 
@@ -56,7 +58,7 @@ async def _settle_one(
     batches, *, store=None, **settings_overrides
 ) -> tuple[list[str], LSMStore]:
     outcomes: list[str] = []
-    store = store or LSMStore(flush_rows=100, compaction_runs=4)
+    store = store or lsm_store()
     settings = Settings(
         ingest_transport="noop",
         ingest_max_disconnect_seconds=None,
@@ -119,7 +121,7 @@ async def test_oversized_second_batch_rejects_without_writing_the_first():
 async def test_unexpected_store_error_fails_for_redelivery():
     outcomes, _ = await _settle_one(
         [make_batch([(1, "a", "v1", "upsert")])],
-        store=_FailingStore(flush_rows=100, compaction_runs=4),
+        store=_FailingStore(),
     )
     assert outcomes == ["fail"]
 
@@ -150,7 +152,7 @@ async def test_raising_reject_is_not_followed_by_fail():
         reject=_raising_reject,
     )
     nxt = _delivery([make_batch([(2, "b", "v1", "upsert")])], outcomes)
-    store = LSMStore(flush_rows=100, compaction_runs=4)
+    store = lsm_store()
     async with _service([oversized, nxt], store, max_ingest_batch_bytes=1):
         await eventually(lambda: len(outcomes) >= 2, timeout=5, what="both settled")
     # The loop carried on to the next delivery (also oversized -> reject).
@@ -170,7 +172,7 @@ async def test_persistent_store_failure_backs_off_between_fails():
             reject=lambda: None,
         )
 
-    store = _FailingStore(flush_rows=100, compaction_runs=4)
+    store = _FailingStore()
     async with _service([_d(), _d(), _d()], store):
         await eventually(lambda: len(fail_times) >= 3, timeout=5, what="three fails")
     assert fail_times[1] - fail_times[0] >= 1.0
@@ -220,7 +222,7 @@ async def test_successful_bind_resets_the_consecutive_failure_count():
     shutdowns: list[bool] = []
     svc = StreamIngestService(
         consumer,
-        LSMStore(flush_rows=100, compaction_runs=4),
+        lsm_store(),
         settings,
         shutdown_hook=lambda: shutdowns.append(True),
     )
@@ -241,7 +243,7 @@ async def test_transport_error_backs_off_then_next_call_delivers():
     consumer = _InterruptedOnceConsumer(
         [_delivery([make_batch([(1, "a", "v1", "upsert")])], outcomes)]
     )
-    store = LSMStore(flush_rows=100, compaction_runs=4)
+    store = lsm_store()
     settings = Settings(ingest_transport="noop", ingest_max_disconnect_seconds=60.0)
     shutdowns: list[bool] = []
     svc = StreamIngestService(
@@ -263,9 +265,7 @@ async def test_close_during_transport_backoff_is_prompt():
         ingest_max_disconnect_seconds=None,
         ingest_max_consecutive_failures=0,
     )
-    svc = StreamIngestService(
-        consumer, LSMStore(flush_rows=100, compaction_runs=4), settings
-    )
+    svc = StreamIngestService(consumer, lsm_store(), settings)
     async with svc:
         await eventually(lambda: consumer.calls == 1, timeout=5, what="first call")
         started = time.monotonic()  # a ~1 s transport backoff is now pending
@@ -284,7 +284,7 @@ async def test_close_during_settlement_backoff_is_prompt():
             reject=lambda: None,
         )
 
-    store = _FailingStore(flush_rows=100, compaction_runs=4)
+    store = _FailingStore()
     svc = _service([_d(), _d(), _d()], store)
     async with svc:
         await eventually(lambda: len(fail_times) >= 2, timeout=5, what="two fails")
@@ -314,7 +314,7 @@ async def test_failure_shutdown_still_fires_without_a_disconnect_threshold():
     shutdown = threading.Event()
     service = StreamIngestService(
         _AlwaysFailingConsumer([]),
-        LSMStore(flush_rows=100, compaction_runs=4),
+        lsm_store(),
         settings,
         shutdown_hook=shutdown.set,
     )
@@ -333,9 +333,28 @@ async def test_zero_consecutive_failures_disables_that_shutdown():
     shutdown = threading.Event()
     service = StreamIngestService(
         _AlwaysFailingConsumer([]),
-        LSMStore(flush_rows=100, compaction_runs=4),
+        lsm_store(),
         settings,
         shutdown_hook=shutdown.set,
     )
     async with service:
         assert not await asyncio.to_thread(shutdown.wait, 0.5)
+
+
+async def test_a_full_store_rejects_and_is_never_redelivered():
+    outcomes, store = await _settle_one(
+        [make_batch([(1, "a", "v1", "upsert"), (2, "b", "v1", "upsert")])],
+        store=lsm_store(max_rows=1),
+    )
+    assert outcomes == ["reject"]
+    assert store.stats().full
+    assert store.query(100)[1] == 0
+
+
+async def test_a_poisoned_store_fails_for_redelivery():
+    store = lsm_store()
+    store._poisoned = True  # what a failed commit leaves behind
+    outcomes, _ = await _settle_one(
+        [make_batch([(1, "a", "v1", "upsert")])], store=store
+    )
+    assert outcomes == ["fail"]

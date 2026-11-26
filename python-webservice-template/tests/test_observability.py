@@ -121,9 +121,9 @@ async def test_idle_ingest_is_stale_but_ready():
     in-process consumer, no broker needed."""
     from core.last_request import LastRequest
     from ingestion.base import ConnectionState
-    from persistence.stream_store.lsm_store import LSMStore
     from services.health import HealthService
     from services.stream_ingest import StreamIngestService
+    from tests.support.store import lsm_store
 
     class _IdleConsumer:
         def deliveries(self, on_bound=None):
@@ -143,9 +143,7 @@ async def test_idle_ingest_is_stale_but_ready():
         ingest_max_disconnect_seconds=None,
         ingest_max_consecutive_failures=0,
     )
-    svc = StreamIngestService(
-        _IdleConsumer(), LSMStore(flush_rows=100, compaction_runs=4), settings
-    )
+    svc = StreamIngestService(_IdleConsumer(), lsm_store(), settings)
 
     health = svc.health_check()
     assert health.connection_state == "connected"
@@ -237,10 +235,10 @@ async def test_postgres_health_check_exception_logs_and_returns_generic_error(
 
     from core.last_request import LastRequest
     from ingestion.noop.client import NoopBatchConsumer
-    from persistence.stream_store.lsm_store import LSMStore
     from services.config import ConfigService
     from services.health import HealthService
     from services.stream_ingest import StreamIngestService
+    from tests.support.store import lsm_store
 
     pg = postgres_container
     pool = await asyncpg.create_pool(
@@ -253,9 +251,7 @@ async def test_postgres_health_check_exception_logs_and_returns_generic_error(
     health = HealthService(
         settings,
         pings={"postgres": ConfigService(pool).ping},
-        ingest=StreamIngestService(
-            NoopBatchConsumer(settings), LSMStore(100, 4), settings
-        ),
+        ingest=StreamIngestService(NoopBatchConsumer(settings), lsm_store(), settings),
         last_request=LastRequest(),
     )
     with caplog.at_level(logging.ERROR, logger="services.health"):
@@ -372,6 +368,14 @@ CUSTOM_SERIES = {
     "system_memory_used_percent",
     "system_boot_time_seconds",
     "app_info",
+    "lsm_rows",
+    "lsm_live_rows",
+    "lsm_parts",
+    "lsm_max_rows",
+    "lsm_full",
+    "lsm_poisoned",
+    "lsm_merge_failures_total",
+    "lsm_refused_batches_total",
 }
 
 

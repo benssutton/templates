@@ -15,7 +15,7 @@ from prometheus_client.registry import Collector
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from ingestion.base import ConnectionState
-from schemas.health import DetailedStatusResponse
+from schemas.health import DetailedStatusResponse, StreamStoreStats
 from services.stream_ingest import StreamIngestService
 from settings import Settings
 
@@ -51,8 +51,35 @@ class _AppCollector(Collector):
                 outcomes.add_metric([outcome], count)
         yield rows
         yield outcomes
+        if self.ingest is not None:
+            yield from self._store_series(self.ingest.store_stats())
         if self.status is not None:
             yield from self._status_series(self.status)
+
+    @staticmethod
+    def _store_series(st: StreamStoreStats) -> Iterator[Metric]:
+        yield _gauge(
+            "lsm_rows", "Rows held by the LSM store, dead rows included", st.rows
+        )
+        yield _gauge("lsm_live_rows", "Live rows served by /data/cache", st.live_rows)
+        yield _gauge("lsm_parts", "Parts held across every LSM layer", st.parts)
+        yield _gauge("lsm_max_rows", "Cap on rows held (LSM_MAX_ROWS)", st.max_rows)
+        yield _gauge(
+            "lsm_full", "1 once the store refuses new messages", float(st.full)
+        )
+        yield _gauge(
+            "lsm_poisoned",
+            "1 once a failed write poisoned the store",
+            float(st.poisoned),
+        )
+        merges = CounterMetricFamily("lsm_merge_failures", "Failed LSM layer merges")
+        merges.add_metric([], st.merge_failures_total)
+        yield merges
+        refused = CounterMetricFamily(
+            "lsm_refused_batches", "Batches refused because the LSM store is full"
+        )
+        refused.add_metric([], st.refused_batches_total)
+        yield refused
 
     @staticmethod
     def _status_series(s: DetailedStatusResponse) -> Iterator[Metric]:
