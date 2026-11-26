@@ -42,6 +42,7 @@ def test_live_mask_and_column_share_the_bitmap() -> None:
     assert mask.buffers()[1].address == pa.py_buffer(part.live).address
     view = part.with_live_column()
     assert view.schema.names == ["id", LIVE_COLUMN]
-    assert view.column("id").buffers()[1].address == part.batch.column(
-        "id"
-    ).buffers()[1].address
+    assert (
+        view.column("id").buffers()[1].address
+        == part.batch.column("id").buffers()[1].address
+    )

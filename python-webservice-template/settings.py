@@ -65,11 +65,28 @@ class Settings(BaseSettings):
     redis_connect_timeout_seconds: float = Field(default=5.0, gt=0)
     redis_max_connections: int = Field(default=50, ge=1)
 
-    # Memtable -> run threshold.
-    lsm_flush_rows: int = Field(default=1000, gt=0)
-    # Run count -> compaction threshold (one run has nothing to merge).
-    lsm_compaction_runs: int = Field(default=4, ge=2)
-    lsm_key_columns: list[str] = ["id"]  # merge partition key; single extension point
+    # Layered LSM stream store: L layers of up to P parts each (each incoming
+    # batch is one layer-0 part; P parts merge into one part a layer up; the
+    # top layer never merges).
+    lsm_layers: int = Field(default=4, ge=2)
+    lsm_parts_per_layer: int = Field(default=8, ge=2)
+    # Cap on rows held (dead rows still in parts included). A message that would
+    # exceed it is refused whole and the store freezes until it is rebuilt.
+    lsm_max_rows: int = Field(default=1_000_000, ge=1)
+    # Merge key; the single extension point for a composite key.
+    lsm_key_columns: list[str] = Field(default=["id"], min_length=1)
+
+    @field_validator("lsm_key_columns")
+    @classmethod
+    def _no_reserved_key_columns(cls, columns: list[str]) -> list[str]:
+        # The store drops `op` and `seqno` from parts and refuses `_live` in a
+        # batch, so a key on any of them fails every write.
+        reserved = sorted({"op", "seqno", "_live"}.intersection(columns))
+        if reserved:
+            raise ValueError(
+                f"lsm_key_columns must not name reserved columns: {reserved}"
+            )
+        return columns
 
     # Ingestion transport selector
     ingest_transport: Literal["solace", "noop"] = "noop"
