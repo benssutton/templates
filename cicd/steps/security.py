@@ -5,6 +5,7 @@ Set CICD_SARIF_DIR to also write SARIF files there (the GitHub workflow uploads 
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -93,6 +94,18 @@ def gitleaks() -> None:
                                 "--redact", "--no-banner"])
 
 
+def drop_suppressed_results(sarif: Path) -> None:
+    """Remove results that carry a SARIF suppression (semgrep writes `nosemgrep` findings
+    with `suppressions: [{"kind": "inSource"}]`): GitHub opens an alert for them anyway."""
+    doc = json.loads(sarif.read_text(encoding="utf-8"))
+    for run in doc.get("runs", []):
+        run["results"] = [r for r in run.get("results", []) if not r.get("suppressions")]
+    # Replace rather than rewrite in place: in CI the container wrote the file as root.
+    tmp = sarif.with_suffix(".tmp")
+    tmp.write_text(json.dumps(doc), encoding="utf-8")
+    os.replace(tmp, sarif)
+
+
 def semgrep() -> None:
     require_git_history()
     args = ["semgrep", "scan", "--config", "p/default", "--error", "--metrics=off",
@@ -100,7 +113,13 @@ def semgrep() -> None:
     d = os.environ.get("CICD_SARIF_DIR")
     if d:
         args += ["--sarif", f"--sarif-output=/src/{d}/semgrep.sarif"]
-    docker_run(tools.SEMGREP, [*args, "/src"])
+    try:
+        docker_run(tools.SEMGREP, [*args, "/src"])
+    finally:
+        # Also on failure: the workflow uploads the SARIF whatever the scan's result.
+        sarif = ROOT / d / "semgrep.sarif" if d else None
+        if sarif is not None and sarif.is_file():
+            drop_suppressed_results(sarif)
 
 
 STEPS = {"trivy": trivy, "osv": osv, "gitleaks": gitleaks, "semgrep": semgrep}

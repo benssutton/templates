@@ -98,3 +98,45 @@ def test_history_scanners_refuse_a_git_worktree(monkeypatch, tmp_path, step):
 def test_history_scanners_accept_a_git_directory(tmp_path):
     (tmp_path / ".git").mkdir()
     security.require_git_history(tmp_path)
+
+
+def _result(rule: str, suppressed: bool) -> dict:
+    result = {"ruleId": rule, "message": {"text": rule}}
+    if suppressed:
+        result["suppressions"] = [{"kind": "inSource"}]
+    return result
+
+
+def test_drop_suppressed_results_keeps_only_live_findings(tmp_path):
+    # GitHub raises an alert for a SARIF result even when it carries a suppression
+    # (semgrep's `nosemgrep`), so suppressed results must not be uploaded.
+    sarif = tmp_path / "semgrep.sarif"
+    sarif.write_text(json.dumps({"version": "2.1.0", "runs": [{"results": [
+        _result("kept", suppressed=False), _result("nosem", suppressed=True)]}]}))
+    security.drop_suppressed_results(sarif)
+    [run] = json.loads(sarif.read_text())["runs"]
+    assert [r["ruleId"] for r in run["results"]] == ["kept"]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_semgrep_sarif_omits_suppressed_results(monkeypatch, tmp_path, fails):
+    # Filtered even when the scan fails, since CI uploads the SARIF with `if: always()`.
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "sarif").mkdir()
+    monkeypatch.setattr(security, "ROOT", tmp_path)
+    monkeypatch.setenv("CICD_SARIF_DIR", "sarif")
+
+    def fake_semgrep(image, args, mounts=None):
+        (tmp_path / "sarif" / "semgrep.sarif").write_text(json.dumps({"runs": [{"results": [
+            _result("live", suppressed=False), _result("nosem", suppressed=True)]}]}))
+        if fails:
+            raise security.StepFailed("findings")
+
+    monkeypatch.setattr(security, "docker_run", fake_semgrep)
+    if fails:
+        with pytest.raises(security.StepFailed):
+            security.semgrep()
+    else:
+        security.semgrep()
+    [run] = json.loads((tmp_path / "sarif" / "semgrep.sarif").read_text())["runs"]
+    assert [r["ruleId"] for r in run["results"]] == ["live"]
