@@ -10,7 +10,7 @@ import httpx
 def _error_status(r: httpx.Response) -> str | None:
     try:
         return r.json()["meta"]["error"]["status"]
-    except (ValueError, KeyError, TypeError):
+    except ValueError, KeyError, TypeError:
         return None
 
 

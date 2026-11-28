@@ -89,7 +89,7 @@ class StreamIngestService:
         self._rows_total = 0
         self._outcomes = {outcome.value: 0 for outcome in _Outcome}
 
-    async def __aenter__(self) -> "StreamIngestService":
+    async def __aenter__(self) -> StreamIngestService:
         self._thread = threading.Thread(target=self._run_ingest, daemon=True)
         self._thread.start()
         if self._settings.ingest_max_disconnect_seconds is not None:
@@ -300,7 +300,7 @@ class StreamIngestService:
         try:
             async with timed("ingest.lsm_write"):
                 await asyncio.to_thread(self._write_all, batches)
-        except (BatchTooLargeError, InvalidBatchError):
+        except BatchTooLargeError, InvalidBatchError:
             self._count(_Outcome.REJECT)
             raise
         except Exception:

@@ -138,7 +138,7 @@ class Settings(BaseSettings):
     auth_jwt_audience: str | None = None
 
     @model_validator(mode="after")
-    def _retry_delays_ordered(self) -> "Settings":
+    def _retry_delays_ordered(self) -> Settings:
         if self.ingest_retry_max_delay < self.ingest_retry_base_delay:
             raise ValueError(
                 "ingest_retry_max_delay must be >= ingest_retry_base_delay"
@@ -146,7 +146,7 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _auth_needs_secret(self) -> "Settings":
+    def _auth_needs_secret(self) -> Settings:
         if self.auth_enabled and not (
             self.auth_jwt_secret and self.auth_jwt_secret.get_secret_value()
         ):
@@ -154,7 +154,7 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _strict_needs_compression(self) -> "Settings":
+    def _strict_needs_compression(self) -> Settings:
         if self.compression_require_zstd and not self.compression_enabled:
             raise ValueError(
                 "compression_require_zstd=True requires compression_enabled=True"
@@ -162,7 +162,7 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _cors_credentials_check(self) -> "Settings":
+    def _cors_credentials_check(self) -> Settings:
         if self.cors_allow_credentials and "*" in self.cors_allow_origins:
             raise ValueError(
                 "cors_allow_credentials=True is incompatible with cors_allow_origins=['*']. "

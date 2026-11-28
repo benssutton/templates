@@ -63,3 +63,6 @@ CVE-2026-124709 exp:2027-02-21 # openssl libssl3t64 3.5.7-1~deb13u3 QUIC stream 
 
 # python-webservice-template and rust-webservice-template images: OpenSSL QUIC DoS first seen in CI 2026-11-23, in libssl3t64 (both images) plus openssl and openssl-provider-legacy (python image), all 3.5.7-1~deb13u3
 CVE-2026-107494 exp:2027-02-21 # openssl unbounded QUIC frame queueing DoS (no fix yet); not reachable: neither service uses OpenSSL QUIC (python serves TLS over TCP through the ssl module, which exposes no QUIC; rust uses rustls/ring); review 2027-02
+
+# python-webservice-template image: setuptools 70.3.0 listed in pip's _vendor/vendor.txt (first seen 2026-11-28 with the python:3.15.1 base)
+CVE-2025-47273 exp:2027-02-28 # setuptools path traversal in package_index (easy_install downloads); not present: pip vendors only pkg_resources from setuptools and the image has no package_index.py; review 2027-02

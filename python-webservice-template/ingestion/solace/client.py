@@ -72,7 +72,7 @@ class _DeliveryHandler(MessageHandler):
     def __init__(
         self,
         receiver: PersistentMessageReceiver,
-        inbox: "queue.Queue[_InboxItem]",
+        inbox: queue.Queue[_InboxItem],
     ) -> None:
         self._receiver = receiver
         self._inbox = inbox
@@ -109,7 +109,7 @@ class _StateListener(
     consumer's connection state. Bound to ONE session: events from a torn-down
     service can't overwrite a newer session's state. The event is unused."""
 
-    def __init__(self, consumer: "SolaceBatchConsumer", session: _Session) -> None:
+    def __init__(self, consumer: SolaceBatchConsumer, session: _Session) -> None:
         self._consumer = consumer
         self._session = session
 
@@ -216,7 +216,7 @@ class SolaceBatchConsumer:
         with self._lock:
             return self._state
 
-    async def __aenter__(self) -> "SolaceBatchConsumer":
+    async def __aenter__(self) -> SolaceBatchConsumer:
         # The broker accepts TCP (and may report healthy) before the message VPN
         # serves clients, so connect() can fail with 'Not ready' at first; retry
         # with the same bounded backoff as the other startup dependencies.

@@ -10,6 +10,7 @@ the event loop, bounded by min_bytes.
 """
 
 import zlib
+from compression import zstd
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -17,7 +18,6 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from core.content_coding import Coding, choose
-from core.zstd_compat import zstd
 
 _TEXT_TYPES = frozenset({"application/json", "application/xml"})
 

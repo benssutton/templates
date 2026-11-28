@@ -242,11 +242,11 @@ retry (`connect_*`, `ingest_retry_*`), observability (`log_level`,
 **Dependency lock.** The standard pip-tools pair: [requirements.in](requirements.in)
 holds bounded ranges, and [requirements.txt](requirements.txt), compiled from it,
 pins every runtime package exactly and is what the image and CI install (and what
-OSV, Trivy and Dependabot read). It targets Linux / Python 3.12 (the image and CI),
+OSV, Trivy and Dependabot read). It targets Linux / Python 3.15 (the image and CI),
 so regenerate it in that environment after changing `requirements.in`:
 
 ```bash
-docker run --rm -v "$PWD:/src" -w /src python:3.12.16-slim sh -c \
+docker run --rm -v "$PWD:/src" -w /src python:3.15.1-slim sh -c \
   "pip install -q 'pip-tools>=7.4,<8.0' && pip-compile --quiet --strip-extras --no-emit-index-url --output-file=requirements.txt requirements.in"
 ```
 

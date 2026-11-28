@@ -4,6 +4,7 @@
 import gzip
 import json
 import os
+from compression import zstd
 from typing import Any
 
 from httpx import ASGITransport, AsyncClient
@@ -21,7 +22,6 @@ from core.compression import (
     add_content_coding,
 )
 from core.request_limits import MaxBodySizeMiddleware
-from core.zstd_compat import zstd
 
 LIMIT = 4096
 

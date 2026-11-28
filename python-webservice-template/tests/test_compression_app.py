@@ -2,11 +2,11 @@
 exemptions on the real probe, metrics and MCP routes."""
 
 import json
+from compression import zstd
 
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
-from core.zstd_compat import zstd
 from main import create_app
 from settings import Settings
 from tests.app_client import lifespan_test_client

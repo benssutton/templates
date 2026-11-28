@@ -85,8 +85,8 @@ coding other than zstd/gzip; rewrites Accept-Encoding to the winning coding),
 at `compression_zstd_level` (3); Vary on every text response; a small
 state machine of dataclass states) and `request.py` (zstd/gzip request bodies,
 400 when undecodable). `core/content_coding.py` parses Accept-Encoding; a
-missing header means identity. Import zstd from `core/zstd_compat.py`, never
-directly (3.12 needs the backport).
+missing header means identity. zstd is the standard library's
+`compression.zstd`.
 
 **Stores.** Each client is an async context manager that connects with backoff,
 smoke-tests and (Postgres, ClickHouse) applies migrations in `__aenter__`. All

@@ -57,8 +57,9 @@ async def test_status_structure_and_ingest_freshness(
         _, body = await poll_json(
             client,
             "/health/status",
-            lambda r, b: r.is_success
-            and (b.get("ingest") or {}).get("rows_ingested_total") == 2,
+            lambda r, b: (
+                r.is_success and (b.get("ingest") or {}).get("rows_ingested_total") == 2
+            ),
             timeout=10.0,
             what="rows_ingested_total == 2",
         )
@@ -105,8 +106,9 @@ async def test_broker_partition_fails_readiness_then_recovers(
             resp = await poll_ready(
                 client,
                 503,
-                until=lambda b: check(b, "ingest")["connection_state"]
-                == "reconnecting",
+                until=lambda b: (
+                    check(b, "ingest")["connection_state"] == "reconnecting"
+                ),
                 timeout=90.0,
             )
             ingest = check(resp.json(), "ingest")

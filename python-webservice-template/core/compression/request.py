@@ -10,12 +10,12 @@ ContentNegotiationMiddleware has already refused every other coding.
 """
 
 import zlib
+from compression import zstd
 
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from core.compression._json_error import send_json_error
-from core.zstd_compat import zstd
 
 
 class _MalformedBody(Exception):

@@ -13,7 +13,7 @@ class NoopBatchConsumer:
     def __init__(self, settings: Settings) -> None:
         self._closed = threading.Event()
 
-    async def __aenter__(self) -> "NoopBatchConsumer":
+    async def __aenter__(self) -> NoopBatchConsumer:
         return self
 
     async def __aexit__(self, *_: object) -> None:

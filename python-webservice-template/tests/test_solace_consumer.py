@@ -256,7 +256,7 @@ async def test_terminal_interruption_raises_and_next_call_reconnects(
             delivery = await asyncio.wait_for(second_run, 20)
             assert delivery.batches[0].column("id").to_pylist() == [9]
             delivery.accept()
-            await asyncio.to_thread(cast(Generator[Delivery, None, None], second).close)
+            await asyncio.to_thread(cast(Generator[Delivery], second).close)
         finally:
             await _close_and_reap(consumer, first_run)
             if second_run is not None:
@@ -294,7 +294,7 @@ async def test_interruption_between_calls_reconnects_on_entry_and_reports_bound(
             delivery = await asyncio.wait_for(run, 20)
             assert delivery.batches[0].column("id").to_pylist() == [3]
             delivery.accept()
-            await asyncio.to_thread(cast(Generator[Delivery, None, None], gen).close)
+            await asyncio.to_thread(cast(Generator[Delivery], gen).close)
         finally:
             await _close_and_reap(consumer, run)
 
@@ -349,7 +349,7 @@ async def test_interruption_before_bind_raises_then_next_call_reconnects(
             delivery = await asyncio.wait_for(run, 20)
             assert delivery.batches[0].column("id").to_pylist() == [4]
             delivery.accept()
-            await asyncio.to_thread(cast(Generator[Delivery, None, None], second).close)
+            await asyncio.to_thread(cast(Generator[Delivery], second).close)
         finally:
             await _close_and_reap(consumer, run)
 
@@ -453,7 +453,7 @@ async def test_abandoned_deliveries_unbinds_queue_and_rebind_redelivers(
             assert first.redelivered is False
             # The consuming code fails mid-loop: the generator is closed
             # without the delivery having been settled.
-            await asyncio.to_thread(cast(Generator[Delivery, None, None], gen).close)
+            await asyncio.to_thread(cast(Generator[Delivery], gen).close)
             await eventually(
                 lambda: semp.queue_bind_count(solace_names.queue) == 0,
                 what="exclusive queue unbound after generator exit",
@@ -469,7 +469,7 @@ async def test_abandoned_deliveries_unbinds_queue_and_rebind_redelivers(
                 lambda: semp.queue_message_count(solace_names.queue) == 0,
                 what="acked",
             )
-            await asyncio.to_thread(cast(Generator[Delivery, None, None], second).close)
+            await asyncio.to_thread(cast(Generator[Delivery], second).close)
         finally:
             await _close_and_reap(consumer, first_run)
 

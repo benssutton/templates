@@ -15,7 +15,7 @@ def collect_system_snapshot(process: psutil.Process) -> SystemSnapshot:
         num_threads = process.num_threads()
         try:
             open_files = len(process.open_files())
-        except (psutil.AccessDenied, OSError):
+        except psutil.AccessDenied, OSError:
             open_files = 0
 
     vm = psutil.virtual_memory()

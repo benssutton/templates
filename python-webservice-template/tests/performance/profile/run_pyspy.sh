@@ -30,7 +30,7 @@ fi
 # after a `docker compose restart`.
 docker exec "$APP_CID" pip install --quiet py-spy
 
-# python:3.12-slim has no procps (pgrep absent). Fall back to a /proc scan which
+# python:3.15-slim has no procps (pgrep absent). Fall back to a /proc scan which
 # works in any Linux container without extra packages.
 APP_PID="$(docker exec "$APP_CID" sh -c '
   pgrep -fo "uvicorn|main:app|main.py" 2>/dev/null && exit 0

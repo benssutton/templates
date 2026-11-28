@@ -145,7 +145,7 @@ The per-service `.gitlab-ci.yml` files were retired; their jobs map as follows.
 | Scanner | Limit |
 |---|---|
 | OSV | Maven is scanned via a CycloneDX SBOM generated in Docker |
-| Dependabot | for the Python service it bumps `requirements.in` and recompiles the `requirements.txt` lock (pip-compile); check the result targets Linux / Python 3.12 |
+| Dependabot | for the Python service it bumps `requirements.in` and recompiles the `requirements.txt` lock (pip-compile); check the result targets Linux / Python 3.15 |
 | Trivy | cannot see BOM-managed Maven versions |
 | gitleaks / semgrep | need the repo's `.git` directory: in a git worktree (`.git` is a file) they fail fast, so run `security` from the main checkout or a clone |
 

@@ -52,8 +52,10 @@ async def test_message_is_acked_once_written(
         solace_publisher.publish_batch(BATCH_1)
         await poll_cache(client, expected_total=2)
         await eventually(
-            lambda: semp.queue_message_count(solace_names.queue) == 0
-            and semp.queue_unacked_count(solace_names.queue) == 0,
+            lambda: (
+                semp.queue_message_count(solace_names.queue) == 0
+                and semp.queue_unacked_count(solace_names.queue) == 0
+            ),
             what="message acked after write",
         )
 
