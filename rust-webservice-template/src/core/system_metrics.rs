@@ -3,14 +3,16 @@
 //! CPU percentages are deltas since the previous refresh, so `new()` primes
 //! once (the first reading would otherwise be 0). `num_threads` uses
 //! `Process::tasks()`, which sysinfo provides on Linux only; elsewhere it is
-//! 0, as is `open_files` where the OS does not expose it.
+//! 0, as is `open_files` where the OS does not expose it. Likewise, if sysinfo
+//! cannot initialise at all, every snapshot is zeroed and boot time is 0: these
+//! are diagnostics, so they degrade rather than fail startup or /health/status.
 
 use crate::schemas::health::{HostStats, ProcessStats, SystemSnapshot};
 use std::sync::{Mutex, PoisonError};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 pub struct SystemMetrics {
-    system: Mutex<System>,
+    system: Option<Mutex<System>>,
     pid: Option<Pid>,
 }
 
@@ -23,16 +25,21 @@ impl Default for SystemMetrics {
 impl SystemMetrics {
     pub fn new() -> Self {
         let pid = sysinfo::get_current_pid().ok();
-        let mut system = System::new();
-        refresh(&mut system, pid); // prime the CPU deltas
-        Self {
-            system: Mutex::new(system),
-            pid,
-        }
+        let system = System::new()
+            .inspect_err(|e| tracing::warn!("system metrics unavailable: {e}"))
+            .ok()
+            .map(|mut system| {
+                refresh(&mut system, pid); // prime the CPU deltas
+                Mutex::new(system)
+            });
+        Self { system, pid }
     }
 
     pub fn snapshot(&self) -> SystemSnapshot {
-        let mut system = self.system.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(system) = &self.system else {
+            return SystemSnapshot::default();
+        };
+        let mut system = system.lock().unwrap_or_else(PoisonError::into_inner);
         refresh(&mut system, self.pid);
 
         let process = self.pid.and_then(|pid| system.process(pid));
@@ -65,7 +72,7 @@ impl SystemMetrics {
 
     /// Host boot time in unix seconds.
     pub fn boot_time_seconds() -> f64 {
-        System::boot_time() as f64
+        System::boot_time().map_or(0.0, |secs| secs as f64)
     }
 }
 

@@ -212,7 +212,14 @@ pub fn sweep_stale_containers() -> Vec<String> {
             return Vec::new();
         }
     };
-    let mut system = sysinfo::System::new();
+    // Without process info no container can be proven stale, so remove none.
+    let mut system = match sysinfo::System::new() {
+        Ok(system) => system,
+        Err(e) => {
+            eprintln!("stale-container sweep: cannot list processes: {e}");
+            return Vec::new();
+        }
+    };
     let stale: Vec<String> = listed
         .lines()
         .filter_map(|line| {
