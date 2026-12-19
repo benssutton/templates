@@ -4,14 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.template.persistence.cachestore.redis.RedisSettings;
+import com.example.template.support.LogCapture;
 import io.micronaut.context.ApplicationContext;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 
 /** Settings are validated records: a bad value stops startup instead of misbehaving later. */
+@ResourceLock(value = LogCapture.LOGBACK, mode = ResourceAccessMode.READ)
 class SettingsValidationTest {
 
     /** No stores: these contexts only bind and validate configuration. */
@@ -66,8 +70,8 @@ class SettingsValidationTest {
         List<Map<String, Object>> invalid =
                 List.of(
                         Map.of("template.ingest.lsm-max-rows", "0"),
-                        Map.of("template.ingest.lsm-flush-rows", "0"),
-                        Map.of("template.ingest.lsm-compaction-runs", "1"),
+                        Map.of("template.ingest.lsm-layers", "1"),
+                        Map.of("template.ingest.lsm-parts-per-layer", "1"),
                         Map.of("template.ingest.lsm-key-columns", "id,name"),
                         Map.of("template.ingest.transport", "kafka"),
                         Map.of("template.ingest.solace.port", "70000"),

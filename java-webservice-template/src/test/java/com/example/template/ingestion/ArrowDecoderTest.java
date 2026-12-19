@@ -16,14 +16,28 @@ class ArrowDecoderTest {
     private static final long MIB = 1024 * 1024;
 
     @Test
+    void eachRecordBatchDecodesToItsOwnList() {
+        try (ArrowDecoder decoder = new ArrowDecoder(MIB, 16 * MIB)) {
+            byte[] ipc =
+                    ArrowBatches.encodeBatches(
+                            List.of(
+                                    List.of(row(1, "upsert"), row(2, "upsert")),
+                                    List.of(row(1, "delete"))));
+            assertThat(decoder.decodeAll(ipc))
+                    .extracting(b -> b.stream().map(LsmRow::id).toList())
+                    .containsExactly(List.of(1L, 2L), List.of(1L));
+        }
+    }
+
+    @Test
     void decodesIpcBytesToRows() {
         byte[] ipc =
                 ArrowBatches.encode(
                         List.of(
-                                new LsmRow(1, "a", "x", 0, "upsert"),
-                                new LsmRow(2, null, "y", 0, "delete")));
+                                new LsmRow(1, "a", "x", "upsert"),
+                                new LsmRow(2, null, "y", "delete")));
         try (ArrowDecoder decoder = new ArrowDecoder(MIB, 16 * MIB)) {
-            List<LsmRow> rows = decoder.decodeAll(ipc);
+            List<LsmRow> rows = decoder.decodeAll(ipc).getFirst();
             assertThat(rows).extracting(LsmRow::id).containsExactly(1L, 2L);
             assertThat(rows).extracting(LsmRow::op).containsExactly("upsert", "delete");
             assertThat(rows.get(1).name()).isNull();

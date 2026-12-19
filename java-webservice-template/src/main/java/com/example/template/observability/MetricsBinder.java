@@ -49,8 +49,29 @@ public class MetricsBinder {
                     .description("Ingest HTTP requests and transport deliveries, by outcome")
                     .register(registry);
         }
-        FunctionCounter.builder("lsm_evicted_rows", store, LsmStore::evictedRows)
-                .description("Rows dropped by the LSM store's retention cap")
+        Gauge.builder("lsm_rows", store, s -> s.stats().rows())
+                .description("Rows held by the LSM store, dead rows included")
+                .register(registry);
+        Gauge.builder("lsm_live_rows", store, s -> s.stats().liveRows())
+                .description("Live rows served by /data/cache")
+                .register(registry);
+        Gauge.builder("lsm_parts", store, s -> s.stats().parts())
+                .description("Parts held across every LSM layer")
+                .register(registry);
+        Gauge.builder("lsm_max_rows", store, s -> s.stats().maxRows())
+                .description("Cap on rows held (LSM_MAX_ROWS)")
+                .register(registry);
+        Gauge.builder("lsm_full", store, s -> s.stats().full() ? 1.0 : 0.0)
+                .description("1 once the store refuses new messages")
+                .register(registry);
+        Gauge.builder("lsm_poisoned", store, s -> s.stats().poisoned() ? 1.0 : 0.0)
+                .description("1 once a failed write poisoned the store")
+                .register(registry);
+        FunctionCounter.builder("lsm_merge_failures", store, s -> s.stats().mergeFailuresTotal())
+                .description("Failed LSM layer merges")
+                .register(registry);
+        FunctionCounter.builder("lsm_refused_batches", store, s -> s.stats().refusedBatchesTotal())
+                .description("Batches refused because the LSM store is full")
                 .register(registry);
         String transport = ingest.currentHealth().transport();
         for (ConnectionState state : ConnectionState.values()) {

@@ -19,12 +19,12 @@ public final class ExampleSolacePublisher {
     private static final List<List<LsmRow>> BATCHES =
             List.of(
                     List.of(
-                            new LsmRow(1, "alpha", "v1", 0, "upsert"),
-                            new LsmRow(2, "beta", "v1", 0, "upsert")),
+                            new LsmRow(1, "alpha", "v1", "upsert"),
+                            new LsmRow(2, "beta", "v1", "upsert")),
                     List.of(
-                            new LsmRow(1, "alpha", "v2", 0, "upsert"),
-                            new LsmRow(3, "gamma", "v1", 0, "upsert")),
-                    List.of(new LsmRow(2, "beta", "v1", 0, "delete")));
+                            new LsmRow(1, "alpha", "v2", "upsert"),
+                            new LsmRow(3, "gamma", "v1", "upsert")),
+                    List.of(new LsmRow(2, "beta", "v1", "delete")));
 
     private ExampleSolacePublisher() {}
 

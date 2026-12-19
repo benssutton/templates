@@ -185,13 +185,11 @@ class IngestHttpTest extends IntegrationSupport {
                                                 List.of(
                                                         List.of(
                                                                 new LsmRow(
-                                                                        -3, "n", "old", 0,
-                                                                        "upsert"),
+                                                                        -3, "n", "old", "upsert"),
                                                                 row(-2, "upsert")),
                                                         List.of(
                                                                 new LsmRow(
-                                                                        -3, "n", "new", 0,
-                                                                        "upsert"),
+                                                                        -3, "n", "new", "upsert"),
                                                                 row(-2, "delete")))))
                                 .contentType(MediaType.APPLICATION_OCTET_STREAM));
         String body = client.toBlocking().retrieve(HttpRequest.GET("/data/cache?limit=100"));
@@ -238,7 +236,7 @@ class IngestHttpTest extends IntegrationSupport {
         List<LsmRow> rows = new ArrayList<>();
         String big = "x".repeat(100);
         for (long id = 1_000; id < 2_000; id++) {
-            rows.add(new LsmRow(id, "n", big, 0, "upsert"));
+            rows.add(new LsmRow(id, "n", big, "upsert"));
         }
         assertThat(postIngest(ArrowBatches.encode(rows))[0])
                 .isEqualTo(HttpStatus.REQUEST_ENTITY_TOO_LARGE);

@@ -38,8 +38,6 @@ EXCEPTIONS = {
     "java": {
         "SSL_CERTFILE": "Micronaut serves TLS from a PKCS12 keystore (application-docker.yml)",
         "SSL_KEYFILE": "Micronaut serves TLS from a PKCS12 keystore (application-docker.yml)",
-        "LSM_LAYERS": "pending the layered-store port",
-        "LSM_PARTS_PER_LAYER": "pending the layered-store port",
     },
 }
 

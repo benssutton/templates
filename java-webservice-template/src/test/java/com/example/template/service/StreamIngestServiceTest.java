@@ -107,11 +107,11 @@ class StreamIngestServiceTest {
     /** A real store whose write raises: an unexpected, possibly transient storage error. */
     static final class FailingStore extends LsmStore {
         FailingStore() {
-            super(1000, 4, 1_000_000);
+            super(4, 8, 1_000_000);
         }
 
         @Override
-        public void ingest(List<LsmRow> batch) {
+        public void ingest(List<List<LsmRow>> batches) {
             throw new IllegalStateException("simulated storage failure");
         }
     }
@@ -125,7 +125,7 @@ class StreamIngestServiceTest {
         }
 
         @Override
-        public List<LsmRow> decodeAll(byte[] ipcBytes) {
+        public List<List<LsmRow>> decodeAll(byte[] ipcBytes) {
             calls.incrementAndGet();
             return super.decodeAll(ipcBytes);
         }
@@ -156,8 +156,8 @@ class StreamIngestServiceTest {
                 d.stalenessThresholdSeconds(),
                 d.staleFailsReadiness(),
                 d.lsmMaxRows(),
-                d.lsmFlushRows(),
-                d.lsmCompactionRuns(),
+                d.lsmLayers(),
+                d.lsmPartsPerLayer(),
                 d.lsmKeyColumns(),
                 d.decoderMemoryBytes(),
                 30.0,
@@ -192,8 +192,8 @@ class StreamIngestServiceTest {
 
     @Test
     void successfulWriteAcceptsAndLandsInStore() {
-        LsmStore store = new LsmStore(1000, 4, 1_000_000);
-        RecordingDelivery d = RecordingDelivery.of(new LsmRow(1, "a", "x", 0, "upsert"));
+        LsmStore store = new LsmStore(4, 8, 1_000_000);
+        RecordingDelivery d = RecordingDelivery.of(new LsmRow(1, "a", "x", "upsert"));
         assertThat(settle(d, store, settings())).containsExactly("accept");
         assertThat(store.query(10).total()).isEqualTo(1);
     }
@@ -201,9 +201,9 @@ class StreamIngestServiceTest {
     /** The size limit is checked on the encoded payload before any decoding memory is spent. */
     @Test
     void oversizedPayloadRejectsWithoutDecoding() {
-        LsmStore store = new LsmStore(1000, 4, 1_000_000);
+        LsmStore store = new LsmStore(4, 8, 1_000_000);
         CountingDecoder decoder = new CountingDecoder();
-        RecordingDelivery d = RecordingDelivery.of(new LsmRow(1, "a", "x", 0, "upsert"));
+        RecordingDelivery d = RecordingDelivery.of(new LsmRow(1, "a", "x", "upsert"));
         assertThat(settle(d, store, settings(0, 0, 1), decoder)).containsExactly("reject");
         assertThat(decoder.calls).hasValue(0);
         assertThat(store.query(10).total()).isZero();
@@ -211,12 +211,12 @@ class StreamIngestServiceTest {
 
     @Test
     void malformedOrUnknownOpPayloadRejects() {
-        LsmStore store = new LsmStore(1000, 4, 1_000_000);
+        LsmStore store = new LsmStore(4, 8, 1_000_000);
         assertThat(settle(new RecordingDelivery("not arrow".getBytes()), store, settings()))
                 .containsExactly("reject");
         assertThat(
                         settle(
-                                RecordingDelivery.of(new LsmRow(1, "a", "x", 0, "insert")),
+                                RecordingDelivery.of(new LsmRow(1, "a", "x", "insert")),
                                 store,
                                 settings()))
                 .containsExactly("reject");
@@ -225,22 +225,46 @@ class StreamIngestServiceTest {
 
     @Test
     void storeErrorFailsForRedelivery() {
-        RecordingDelivery d = RecordingDelivery.of(new LsmRow(1, "a", "x", 0, "upsert"));
+        RecordingDelivery d = RecordingDelivery.of(new LsmRow(1, "a", "x", "upsert"));
         assertThat(settle(d, new FailingStore(), settings())).containsExactly("fail");
+    }
+
+    @Test
+    void aFullStoreRejectsAndIsNeverRedelivered() {
+        LsmStore store = new LsmStore(4, 8, 1);
+        RecordingDelivery d =
+                RecordingDelivery.of(
+                        new LsmRow(1, "a", "x", "upsert"), new LsmRow(2, "b", "x", "upsert"));
+        assertThat(settle(d, store, settings())).containsExactly("reject");
+        assertThat(store.stats().full()).isTrue();
+        assertThat(store.query(10).total()).isZero();
+    }
+
+    @Test
+    void aMessageIsWrittenAsOneUnitPerBatch() {
+        LsmStore store = new LsmStore(4, 8, 1_000_000);
+        RecordingDelivery d =
+                new RecordingDelivery(
+                        ArrowBatches.encodeBatches(
+                                List.of(
+                                        List.of(new LsmRow(1, "a", "x", "upsert")),
+                                        List.of(new LsmRow(2, "b", "x", "upsert")))));
+        assertThat(settle(d, store, settings())).containsExactly("accept");
+        assertThat(store.stats().parts()).isEqualTo(2);
     }
 
     /** A store that records the MDC correlation id each write ran under. */
     static final class MdcRecordingStore extends LsmStore {
         MdcRecordingStore() {
-            super(1000, 4, 1_000_000);
+            super(4, 8, 1_000_000);
         }
 
         final List<String> ids = new CopyOnWriteArrayList<>();
 
         @Override
-        public synchronized void ingest(List<LsmRow> batch) {
+        public void ingest(List<List<LsmRow>> batches) {
             ids.add(MDC.get(CorrelationId.MDC_KEY));
-            super.ingest(batch);
+            super.ingest(batches);
         }
     }
 
@@ -248,7 +272,7 @@ class StreamIngestServiceTest {
     @Test
     void deliveryRunsUnderTheMessageCorrelationId() {
         MdcRecordingStore store = new MdcRecordingStore();
-        byte[] payload = ArrowBatches.encode(List.of(new LsmRow(1, "a", "x", 0, "upsert")));
+        byte[] payload = ArrowBatches.encode(List.of(new LsmRow(1, "a", "x", "upsert")));
         settle(new RecordingDelivery(payload, "msg-cid-1"), store, settings());
         settle(new RecordingDelivery(payload, "bad id;"), store, settings());
         settle(new RecordingDelivery(payload, null), store, settings());
@@ -262,10 +286,10 @@ class StreamIngestServiceTest {
     void settlementsAreCountedByOutcome() {
         ScriptedConsumer consumer = new ScriptedConsumer();
         StreamIngestService svc =
-                service(consumer, new LsmStore(1000, 4, 1_000_000), settings(), () -> {});
+                service(consumer, new LsmStore(4, 8, 1_000_000), settings(), () -> {});
         svc.start();
         try {
-            RecordingDelivery ok = RecordingDelivery.of(new LsmRow(1, "a", "x", 0, "upsert"));
+            RecordingDelivery ok = RecordingDelivery.of(new LsmRow(1, "a", "x", "upsert"));
             RecordingDelivery bad = new RecordingDelivery("garbage".getBytes());
             consumer.queue.offer(ok);
             consumer.queue.offer(bad);
@@ -290,7 +314,7 @@ class StreamIngestServiceTest {
         }
 
         private static final byte[] PAYLOAD =
-                ArrowBatches.encode(List.of(new LsmRow(1, "a", "x", 0, "upsert")));
+                ArrowBatches.encode(List.of(new LsmRow(1, "a", "x", "upsert")));
 
         @Override
         public byte[] payload() {
@@ -389,11 +413,7 @@ class StreamIngestServiceTest {
                     }
                 };
         StreamIngestService svc =
-                service(
-                        consumer,
-                        new LsmStore(1000, 4, 1_000_000),
-                        longBackoffSettings(),
-                        () -> {});
+                service(consumer, new LsmStore(4, 8, 1_000_000), longBackoffSettings(), () -> {});
         svc.start();
         try {
             await().atMost(10, TimeUnit.SECONDS).until(() -> calls.get() == 1);
@@ -428,7 +448,7 @@ class StreamIngestServiceTest {
         FlakyConsumer consumer = new FlakyConsumer();
         AtomicBoolean shutdown = new AtomicBoolean();
         StreamIngestService svc =
-                service(consumer, new LsmStore(1000, 4, 1_000_000), s, () -> shutdown.set(true));
+                service(consumer, new LsmStore(4, 8, 1_000_000), s, () -> shutdown.set(true));
         svc.start();
         try {
             // 5 failures in total, but never 5 in a row: backoff ~1+2, reset, ~1+2+4 s.
@@ -471,7 +491,7 @@ class StreamIngestServiceTest {
                 new BindThenFailConsumer(6); // > max-consecutive-failures (5)
         AtomicBoolean shutdown = new AtomicBoolean();
         StreamIngestService svc =
-                service(consumer, new LsmStore(1000, 4, 1_000_000), s, () -> shutdown.set(true));
+                service(consumer, new LsmStore(4, 8, 1_000_000), s, () -> shutdown.set(true));
         svc.start();
         try {
             // Each bind resets the backoff to the 1 s base: 6 waits of 1-1.25 s, not 1+2+4+8+16.

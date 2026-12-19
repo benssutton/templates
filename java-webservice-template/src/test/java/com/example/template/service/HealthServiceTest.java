@@ -3,9 +3,6 @@ package com.example.template.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import com.example.template.config.AppSettings;
 import com.example.template.config.IngestSettings;
 import com.example.template.core.CorrelationId;
@@ -18,8 +15,10 @@ import com.example.template.dto.health.ProbeResult;
 import com.example.template.dto.health.ProbeStatus;
 import com.example.template.dto.health.ReadinessResponse;
 import com.example.template.dto.health.ReadinessStatus;
+import com.example.template.dto.health.StreamStoreStats;
 import com.example.template.health.DependencyHealthProbe;
 import com.example.template.ingestion.ConnectionState;
+import com.example.template.support.LogCapture;
 import com.example.template.support.TestSettings;
 import io.micronaut.core.propagation.PropagatedContext;
 import java.time.Duration;
@@ -27,6 +26,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -120,6 +120,7 @@ class HealthServiceTest {
             double cacheTtlSeconds,
             boolean staleFailsReadiness,
             ConnectionState ingestState,
+            StreamStoreStats store,
             DependencyHealthProbe... probes) {
         AppSettings defaults = TestSettings.app(timeoutSeconds, 5, 1.0, 30.0);
         AppSettings settings =
@@ -147,8 +148,8 @@ class HealthServiceTest {
                         d.stalenessThresholdSeconds(),
                         staleFailsReadiness,
                         d.lsmMaxRows(),
-                        d.lsmFlushRows(),
-                        d.lsmCompactionRuns(),
+                        d.lsmLayers(),
+                        d.lsmPartsPerLayer(),
                         d.lsmKeyColumns(),
                         d.decoderMemoryBytes(),
                         d.retryBaseDelaySeconds(),
@@ -158,24 +159,39 @@ class HealthServiceTest {
                 settings,
                 ingestSettings,
                 List.of(probes),
-                () -> new IngestHealth("noop", ingestState, true, null, null, 0, 0, true),
+                () -> new IngestHealth("noop", ingestState, true, null, null, 0, store, true),
                 new SystemMetrics(),
                 new LastRequestTracker());
     }
 
     private static HealthService service(
             double timeoutSeconds, double cacheTtlSeconds, DependencyHealthProbe... probes) {
-        return service(timeoutSeconds, cacheTtlSeconds, false, ConnectionState.CONNECTED, probes);
+        return service(
+                timeoutSeconds,
+                cacheTtlSeconds,
+                false,
+                ConnectionState.CONNECTED,
+                StreamStoreStats.EMPTY,
+                probes);
     }
 
     private static HealthService service(double timeoutSeconds, DependencyHealthProbe... probes) {
-        return service(timeoutSeconds, 0, false, ConnectionState.CONNECTED, probes);
+        return service(
+                timeoutSeconds,
+                0,
+                false,
+                ConnectionState.CONNECTED,
+                StreamStoreStats.EMPTY,
+                probes);
     }
 
     /** Readiness follows the transport's state for every transport, noop included. */
     @Test
     void ingestThatIsNotConnectedFailsReadiness() {
-        assertThat(service(1.0, 0, false, ConnectionState.DOWN).readiness().status())
+        assertThat(
+                        service(1.0, 0, false, ConnectionState.DOWN, StreamStoreStats.EMPTY)
+                                .readiness()
+                                .status())
                 .isEqualTo(ReadinessStatus.NOT_READY);
     }
 
@@ -193,10 +209,30 @@ class HealthServiceTest {
     /** The stub ingest is stale: it fails readiness only when stale-fails-readiness is on. */
     @Test
     void staleIngestFailsReadinessOnlyWhenConfigured() {
-        assertThat(service(1.0, 0, false, ConnectionState.CONNECTED).readiness().status())
+        assertThat(
+                        service(1.0, 0, false, ConnectionState.CONNECTED, StreamStoreStats.EMPTY)
+                                .readiness()
+                                .status())
                 .isEqualTo(ReadinessStatus.READY);
-        assertThat(service(1.0, 0, true, ConnectionState.CONNECTED).readiness().status())
+        assertThat(
+                        service(1.0, 0, true, ConnectionState.CONNECTED, StreamStoreStats.EMPTY)
+                                .readiness()
+                                .status())
                 .isEqualTo(ReadinessStatus.NOT_READY);
+    }
+
+    @Test
+    void aPoisonedStoreFailsReadiness() {
+        StreamStoreStats poisoned = new StreamStoreStats(0, 0, 0, 10, false, 0, 0, true);
+        assertThat(service(1.0, 0, false, ConnectionState.CONNECTED, poisoned).readiness().status())
+                .isEqualTo(ReadinessStatus.NOT_READY);
+    }
+
+    @Test
+    void aFullStoreStaysReady() {
+        StreamStoreStats full = new StreamStoreStats(10, 10, 1, 10, true, 3, 0, false);
+        assertThat(service(1.0, 0, false, ConnectionState.CONNECTED, full).readiness().status())
+                .isEqualTo(ReadinessStatus.READY);
     }
 
     /*
@@ -258,12 +294,9 @@ class HealthServiceTest {
      * id.
      */
     @Test
+    @ResourceLock(LogCapture.LOGBACK)
     void probeLogLinesCarryTheRequestCorrelationId() {
-        Logger logger = (Logger) LoggerFactory.getLogger("test.probe");
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        try {
+        try (LogCapture log = LogCapture.attach("test.probe")) {
             HealthService svc = service(1.0, probe("a", false));
             try (PropagatedContext.Scope ignored =
                     PropagatedContext.getOrEmpty()
@@ -271,13 +304,11 @@ class HealthServiceTest {
                             .propagate()) {
                 svc.readiness();
             }
-            assertThat(appender.list)
+            assertThat(log.list)
                     .isNotEmpty()
                     .allSatisfy(e ->
                             assertThat(e.getMDCPropertyMap())
                                     .containsEntry(CorrelationId.MDC_KEY, "cid-probe-1"));
-        } finally {
-            logger.detachAppender(appender);
         }
     }
 

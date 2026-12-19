@@ -5,6 +5,7 @@ import com.example.template.core.CorrelationId;
 import com.example.template.core.MdcPropagationContext;
 import com.example.template.core.Timed;
 import com.example.template.dto.health.IngestHealth;
+import com.example.template.dto.health.StreamStoreStats;
 import com.example.template.health.IngestHealthProvider;
 import com.example.template.ingestion.ArrowDecoder;
 import com.example.template.ingestion.BatchConsumer;
@@ -13,6 +14,7 @@ import com.example.template.ingestion.Delivery;
 import com.example.template.ingestion.MalformedBatchException;
 import com.example.template.persistence.streamstore.LsmRow;
 import com.example.template.persistence.streamstore.LsmStore;
+import com.example.template.persistence.streamstore.StoreFullException;
 import io.micronaut.context.annotation.Context;
 import io.micronaut.core.propagation.PropagatedContext;
 import jakarta.annotation.PostConstruct;
@@ -147,10 +149,10 @@ public class StreamIngestService implements IngestHealthProvider, AutoCloseable 
         }
     }
 
-    private void record(List<LsmRow> batch) {
-        store.ingest(batch);
+    private void record(List<List<LsmRow>> batches) {
+        store.ingest(batches);
         lastBatchAt = Instant.now();
-        rowsTotal.addAndGet(batch.size());
+        rowsTotal.addAndGet(batches.stream().mapToLong(List::size).sum());
     }
 
     /**
@@ -166,9 +168,9 @@ public class StreamIngestService implements IngestHealthProvider, AutoCloseable 
                     settings.maxBatchBytes());
             return Outcome.REJECTED;
         }
-        List<LsmRow> rows;
+        List<List<LsmRow>> batches;
         try {
-            rows = decoder.decodeAll(payload);
+            batches = decoder.decodeAll(payload);
         } catch (MalformedBatchException e) {
             LOG.warn("rejecting unstorable ingest message: {}", e.getMessage());
             return Outcome.REJECTED;
@@ -178,7 +180,9 @@ public class StreamIngestService implements IngestHealthProvider, AutoCloseable 
             return Outcome.FAILED;
         }
         try {
-            record(rows);
+            record(batches);
+        } catch (StoreFullException e) {
+            return Outcome.REJECTED; // the store logged the FATAL line
         } catch (RuntimeException e) {
             LOG.error("ingest failed; message will be redelivered", e);
             return Outcome.FAILED;
@@ -308,16 +312,17 @@ public class StreamIngestService implements IngestHealthProvider, AutoCloseable 
     }
 
     /**
-     * HTTP ingest path: synchronous write with a Server-Timing boundary. Counts the request as
-     * ACCEPTED, or FAILED when the store throws (the exception propagates).
+     * HTTP ingest path: writes the message with a Server-Timing boundary. Counts ACCEPTED, REJECTED
+     * when the store is full (507), or FAILED when the write throws; the exception propagates.
      */
-    public void ingestBatch(List<LsmRow> batch) {
+    public void ingestBatches(List<List<LsmRow>> batches) {
         try {
-            if (!batch.isEmpty()) {
-                try (var _ = Timed.start("ingest.lsm_write")) {
-                    record(batch);
-                }
+            try (var _ = Timed.start("ingest.lsm_write")) {
+                record(batches);
             }
+        } catch (StoreFullException e) {
+            outcomes.get(Outcome.REJECTED).incrementAndGet();
+            throw e;
         } catch (RuntimeException e) {
             outcomes.get(Outcome.FAILED).incrementAndGet();
             throw e;
@@ -360,7 +365,7 @@ public class StreamIngestService implements IngestHealthProvider, AutoCloseable 
                 last,
                 secondsSince != null ? Math.round(secondsSince * 1000.0) / 1000.0 : null,
                 rowsTotal.get(),
-                store.evictedRows(),
+                StreamStoreStats.of(store.stats()),
                 stale);
     }
 
