@@ -44,8 +44,9 @@ def app_settings(pg, ch, redis, **overrides) -> Settings:
         clickhouse_database="default",
         redis_url=SecretStr(f"redis://localhost:{int(redis.get_exposed_port(6379))}/0"),
         ingest_transport="noop",
-        lsm_flush_rows=2,
-        lsm_compaction_runs=2,
+        # Small layers, so integration tests cross merges.
+        lsm_layers=3,
+        lsm_parts_per_layer=2,
     )
     values.update(overrides)
     return Settings(**values)

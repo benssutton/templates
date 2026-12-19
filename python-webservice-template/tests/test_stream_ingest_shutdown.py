@@ -8,9 +8,10 @@ import threading
 import time
 
 from ingestion.base import ConnectionState, OnBound
-from persistence.stream_store.lsm_store import LSMStore
+from persistence.stream_store.lsm import LSMStore
 from services.stream_ingest import StreamIngestService
 from settings import Settings
+from tests.support.store import lsm_store
 from tests.support.wait import eventually
 
 
@@ -48,7 +49,7 @@ def _settings(**overrides) -> Settings:
 
 
 def _store() -> LSMStore:
-    return LSMStore(flush_rows=100, compaction_runs=4)
+    return lsm_store()
 
 
 def _forbid_os_waits(thread: threading.Thread) -> None:

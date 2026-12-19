@@ -9,10 +9,9 @@ from tests.publishers.batches import make_batch
 from tests.support.solace import wait_for_queue
 from tests.support.wait import eventually, poll_cache
 
-# lsm_flush_rows=2, lsm_compaction_runs=2 (app_settings defaults):
-#   BATCH_1: 2 rows -> flush -> run1
-#   BATCH_2: 2 rows -> flush -> run2 -> compaction: id=1 gets v2
-#   BATCH_3: 1 row  -> memtable tombstone beats id=2 in the compacted run
+# lsm_layers=3, lsm_parts_per_layer=2 (app_settings defaults): BATCH_1 and
+# BATCH_2 merge into one layer-1 part (id=1 gets v2, superseded on write);
+# BATCH_3's delete clears id=2's bit there and adds no part.
 BATCH_1 = make_batch([(1, "alpha", "v1", "upsert"), (2, "beta", "v1", "upsert")])
 BATCH_2 = make_batch([(1, "alpha", "v2", "upsert"), (3, "gamma", "v1", "upsert")])
 BATCH_3 = make_batch([(2, "beta", "v1", "delete")])
@@ -39,8 +38,8 @@ async def test_three_batches_merge_newest_wins_with_tombstone(
             until=lambda b: 2 not in _values(b) and _values(b).get(1) == "v2",
         )
     values = _values(body)
-    assert values[1] == "v2"  # newest wins across compaction
-    assert 2 not in values  # memtable tombstone beats the compacted run
+    assert values[1] == "v2"  # newest wins across a merge
+    assert 2 not in values  # the delete cleared it in the merged part
     assert values[3] == "v1"  # unmodified row survives
 
 
@@ -115,3 +114,27 @@ async def test_oversized_message_is_rejected(
             )
         assert (await client.get("/data/cache?limit=100")).json()["total"] == 0
         assert "exceeds max_ingest_batch_bytes" in caplog.text
+
+
+async def test_a_message_to_a_full_store_is_rejected(
+    solace_settings, solace_names, semp, solace_publisher
+):
+    async with lifespan_test_client(solace_settings(lsm_max_rows=1)) as client:
+        await wait_for_queue(semp, solace_names.queue)
+        solace_publisher.publish_batch(BATCH_1)  # two rows, over the cap of one
+        # Drained, not redelivered: a full store settles the message REJECTED.
+        await eventually(
+            lambda: semp.queue_message_count(solace_names.queue) == 0
+            and semp.queue_unacked_count(solace_names.queue) == 0,
+            what="rejected",
+        )
+        status = (await client.get("/health/status")).json()
+        assert status["ingest"]["store"]["full"] is True
+        assert (await client.get("/data/cache?limit=100")).json()["total"] == 0
+        metrics = (await client.get("/metrics")).text
+        [rejected] = [
+            line
+            for line in metrics.splitlines()
+            if line.startswith('ingest_outcomes_total{outcome="rejected"}')
+        ]
+        assert float(rejected.split()[-1]) >= 1

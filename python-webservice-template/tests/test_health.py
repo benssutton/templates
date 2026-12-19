@@ -4,10 +4,12 @@ import pytest
 
 from core.last_request import LastRequest
 from ingestion.noop.client import NoopBatchConsumer
-from persistence.stream_store.lsm_store import LSMStore
+from persistence.stream_store.lsm import LSMStore, StoreFullError
 from services.health import HealthService
 from services.stream_ingest import StreamIngestService
 from settings import Settings
+from tests.publishers.batches import make_batch
+from tests.support.store import lsm_store
 
 
 async def test_liveness_returns_alive(test_client):
@@ -36,9 +38,9 @@ async def test_root_returns_non_empty_json(test_client):
     assert response.json()
 
 
-def _health(settings: Settings, pings) -> HealthService:
+def _health(settings: Settings, pings, store: LSMStore | None = None) -> HealthService:
     ingest = StreamIngestService(
-        NoopBatchConsumer(settings), LSMStore(100, 4), settings
+        NoopBatchConsumer(settings), store or lsm_store(), settings
     )
     return HealthService(
         settings, pings=pings, ingest=ingest, last_request=LastRequest()
@@ -79,3 +81,25 @@ async def test_probe_timeout_is_reported_as_timeout():
     settings = Settings(ingest_transport="noop", health_check_timeout_seconds=0.05)
     [result] = await _health(settings, {"store": hangs}).dependencies()
     assert (result.status, result.error) == ("down", "timeout")
+
+
+async def test_a_full_store_stays_ready_and_reports_full():
+    store = lsm_store(max_rows=1)
+    with pytest.raises(StoreFullError):
+        store.ingest([make_batch([(1, "a", "v", "upsert"), (2, "b", "v", "upsert")])])
+    svc = _health(Settings(ingest_transport="noop"), pings={}, store=store)
+    ready = await svc.readiness()
+    assert ready.status == "ready"
+    status = await svc.detailed_status()
+    assert status.ingest.store.full is True
+    assert status.ingest.store.refused_batches_total == 1
+
+
+async def test_a_poisoned_store_fails_readiness():
+    store = lsm_store()
+    store._poisoned = True  # what a failed commit leaves behind
+    svc = _health(Settings(ingest_transport="noop"), pings={}, store=store)
+    ready = await svc.readiness()
+    assert ready.status == "not_ready"
+    [ingest] = [c for c in ready.checks if c.name == "ingest"]
+    assert ingest.status == "down"

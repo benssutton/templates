@@ -7,8 +7,9 @@ import pytest
 from httpx import AsyncClient
 
 from tests.app_client import lifespan_test_client
-from tests.publishers.batches import make_batch, serialize_batch
+from tests.publishers.batches import RECORD_SCHEMA, make_batch, serialize_batch
 from tests.support.settings import app_settings
+from tests.support.store import lsm_store
 
 pytestmark = pytest.mark.http_ingest
 
@@ -125,10 +126,8 @@ async def test_post_ingest_invalid_body_returns_400(test_client_http: AsyncClien
 
 async def test_lsm_query_limit_zero_returns_all_rows():
     """limit=0 must not silently return an empty result."""
-    from persistence.stream_store.lsm_store import LSMStore
-
-    store = LSMStore(flush_rows=100, compaction_runs=4)
-    store.ingest(make_batch([(1, "a", "v1", "upsert"), (2, "b", "v2", "upsert")]))
+    store = lsm_store()
+    store.ingest([make_batch([(1, "a", "v1", "upsert"), (2, "b", "v2", "upsert")])])
     rows, total = store.query(limit=0)
     assert total == 2
     assert len(rows) == 2
@@ -206,7 +205,9 @@ async def test_http_ingest_propagates_request_id_to_store_write(
             },
         )
     assert res.status_code == 202
-    ingest_logs = [r for r in cid_caplog.records if "ingested batch" in r.getMessage()]
+    ingest_logs = [
+        r for r in cid_caplog.records if "ingested message" in r.getMessage()
+    ]
     assert ingest_logs and any(r.correlation_id == "req-xyz" for r in ingest_logs)
 
 
@@ -311,3 +312,58 @@ async def test_ingest_counters_are_prometheus_counters(
         line.startswith(("process_cpu_percent", "process_memory_rss_bytes"))
         for line in text.splitlines()
     )
+
+
+async def test_a_full_store_answers_507_and_keeps_serving(
+    postgres_container,
+    clickhouse_container,
+    test_clickhouse_client,
+    redis_container,
+    caplog,
+):
+    settings = app_settings(
+        postgres_container, clickhouse_container, redis_container, lsm_max_rows=2
+    )
+    first = serialize_batch(
+        make_batch([(1, "a", "v1", "upsert"), (2, "b", "v1", "upsert")])
+    )
+    over = serialize_batch(make_batch([(3, "c", "v1", "upsert")]))
+    headers = {"Content-Type": "application/vnd.apache.arrow.stream"}
+    async with lifespan_test_client(settings) as client:
+        assert (
+            await client.post("/data/ingest", content=first, headers=headers)
+        ).status_code == 202
+        with caplog.at_level(logging.ERROR):
+            for _ in range(2):
+                r = await client.post("/data/ingest", content=over, headers=headers)
+                assert r.status_code == 507
+                assert r.json()["detail"].startswith("stream store full: 2 rows held")
+        assert sum(m.getMessage().startswith("FATAL:") for m in caplog.records) == 2
+        body = (await client.get("/data/cache?limit=100")).json()
+        assert [row["id"] for row in body["rows"]] == [1, 2]
+        assert (await client.get("/health/ready")).status_code == 200
+        status = (await client.get("/health/status")).json()
+        assert status["ingest"]["store"]["full"] is True
+        assert status["ingest"]["store"]["refused_batches_total"] == 2
+        metrics = (await client.get("/metrics")).text
+        assert "lsm_full 1.0" in metrics
+        assert "lsm_refused_batches_total 2.0" in metrics
+
+
+async def test_a_stream_whose_second_batch_overflows_is_507_and_writes_nothing(
+    postgres_container, clickhouse_container, test_clickhouse_client, redis_container
+):
+    settings = app_settings(
+        postgres_container, clickhouse_container, redis_container, lsm_max_rows=2
+    )
+    buf = pa.BufferOutputStream()
+    with pa.ipc.new_stream(buf, RECORD_SCHEMA) as w:
+        w.write_batch(make_batch([(1, "a", "v1", "upsert"), (2, "b", "v1", "upsert")]))
+        w.write_batch(make_batch([(3, "c", "v1", "upsert")]))
+    headers = {"Content-Type": "application/vnd.apache.arrow.stream"}
+    async with lifespan_test_client(settings) as client:
+        r = await client.post(
+            "/data/ingest", content=buf.getvalue().to_pybytes(), headers=headers
+        )
+        assert r.status_code == 507
+        assert (await client.get("/data/cache")).json()["total"] == 0

@@ -90,3 +90,14 @@ async def test_traceparent_is_continued():
     contexts = [s.get_span_context() for s in spans]
     assert {format(c.trace_id, "032x") for c in contexts if c is not None} == {trace_id}
     provider.shutdown()
+
+
+def test_fields_extra_becomes_top_level_json_keys() -> None:
+    record = logging.LogRecord(
+        "tests.fields", logging.ERROR, __file__, 1, "FATAL: boom", None, None
+    )
+    record.fields = {"fatal": True, "held": 3, "message": "not overwritten"}
+    entry = json.loads(JsonFormatter().format(record))
+    assert entry["fatal"] is True
+    assert entry["held"] == 3
+    assert entry["message"] == "FATAL: boom"

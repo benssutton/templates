@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 DependencyStatus = Literal["up", "down"]
 ConnectionStateName = Literal["connected", "reconnecting", "down"]
@@ -16,6 +16,23 @@ class ProbeResult(BaseModel):
     error: str | None = None
 
 
+class StreamStoreStats(BaseModel):
+    """The in-memory stream store's size and capacity state."""
+
+    rows: int = 0  # rows held, dead ones included: what lsm_max_rows caps
+    live_rows: int = 0  # what GET /data/cache serves
+    parts: int = 0
+    max_rows: int = 0
+    # A message would have exceeded max_rows, so every new message is refused
+    # until the store is rebuilt. Reads still serve, so readiness stays up.
+    full: bool = False
+    refused_batches_total: int = 0
+    merge_failures_total: int = 0
+    # A write failed mid-commit, so every later write is refused; readiness
+    # fails until the instance restarts.
+    poisoned: bool = False
+
+
 class IngestHealth(BaseModel):
     transport: str
     connection_state: ConnectionStateName
@@ -24,6 +41,7 @@ class IngestHealth(BaseModel):
     seconds_since_last_batch: float | None = None
     rows_ingested_total: int = 0
     stale: bool = False
+    store: StreamStoreStats = Field(default_factory=StreamStoreStats)
 
 
 class CheckResult(BaseModel):

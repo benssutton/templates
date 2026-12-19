@@ -37,8 +37,9 @@ def record_boundary(label: str, milliseconds: float) -> None:
 
 
 def _render_header(samples: list[tuple[str, float]], total_ms: float) -> str:
-    """Render samples into a Server-Timing value, summing duplicate labels (e.g.
-    one ingest.lsm_write per batch) and preserving first-seen order."""
+    """Render samples into a Server-Timing value, summing duplicate labels (a
+    boundary timed more than once in one request) and preserving first-seen
+    order."""
     aggregated: dict[str, float] = {}
     order: list[str] = []
     for label, ms in samples:
