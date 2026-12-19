@@ -3,21 +3,25 @@ package com.example.template.persistence.streamstore;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import com.example.template.support.LogCapture;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.event.KeyValuePair;
 
 class LsmStoreTest {
@@ -46,6 +50,13 @@ class LsmStoreTest {
 
     private static List<String> values(LsmStore s) {
         return s.query(0).rows().stream().map(r -> r.id() + "=" + r.value()).toList();
+    }
+
+    /** Each part's live bitmap, oldest part first. */
+    private static List<List<Boolean>> liveBits(LsmStore s) {
+        return s.snapshot.parts().stream()
+                .map(p -> IntStream.range(0, p.rows()).mapToObj(p::isLive).toList())
+                .toList();
     }
 
     /** One batch per message. */
@@ -99,6 +110,7 @@ class LsmStoreTest {
         write(s, upserts(0, 3, "a"));
         write(s, upserts(1, 2, "b"));
         assertThat(values(s)).containsExactly("0=a", "1=b", "2=a");
+        assertThat(liveBits(s)).containsExactly(List.of(true, false, true), List.of(true));
         assertThat(s.stats().rows()).isEqualTo(4);
     }
 
@@ -190,10 +202,13 @@ class LsmStoreTest {
     @Test
     void aDeleteAfterAMergeKillsTheMergedRow() {
         LsmStore s = store(3, 2, 1_000_000);
-        write(s, upserts(0, 2, "a"));
-        write(s, upserts(2, 4, "a"));
-        write(s, deletes(2));
-        assertThat(ids(s)).containsExactly(0L, 1L, 3L);
+        write(s, upserts(0, 4, "a"));
+        write(s, upserts(10, 14, "a"));
+        write(s, deletes(3));
+        assertThat(ids(s)).containsExactly(0L, 1L, 2L, 10L, 11L, 12L, 13L);
+        assertThat(s.layerParts()).as("the delete stored nothing").containsExactly(0, 1, 0);
+        assertThat(s.stats().rows()).as("the dead row stays held in its part").isEqualTo(8);
+        assertThat(s.stats().liveRows()).isEqualTo(7);
     }
 
     @Test
@@ -252,30 +267,35 @@ class LsmStoreTest {
     void readersSeeAConsistentSnapshotWhileTheWriterMerges() throws Exception {
         LsmStore s = store(3, 2, 1_000_000);
         AtomicReference<String> torn = new AtomicReference<>();
-        List<Long> seen = java.util.Collections.synchronizedList(new ArrayList<>());
-        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.atomic.AtomicBoolean done =
-                new java.util.concurrent.atomic.AtomicBoolean();
+        List<Long> seen = Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicBoolean done = new AtomicBoolean();
         Thread reader =
                 Thread.ofPlatform()
                         .start(() -> {
-                            while (!done.get()) {
-                                LsmStore.QueryResult r = s.query(0);
-                                List<Long> got = r.rows().stream().map(LsmRow::id).toList();
-                                if (!got.equals(LongStream.range(0, r.total()).boxed().toList())
-                                        || r.total() % 2 != 0) {
-                                    torn.compareAndSet(null, got.toString());
+                            try {
+                                while (!done.get()) {
+                                    LsmStore.QueryResult r = s.query(0);
+                                    List<Long> got = r.rows().stream().map(LsmRow::id).toList();
+                                    if (!got.equals(LongStream.range(0, r.total()).boxed().toList())
+                                            || r.total() % 2 != 0) {
+                                        torn.compareAndSet(null, got.toString());
+                                    }
+                                    seen.add(r.total());
+                                    started.countDown();
                                 }
-                                seen.add(r.total());
+                            } catch (RuntimeException | Error e) {
+                                torn.compareAndSet(null, "reader threw " + e);
                                 started.countDown();
                             }
                         });
-        started.await(5, TimeUnit.SECONDS);
+        assertThat(started.await(5, TimeUnit.SECONDS)).as("reader started").isTrue();
         for (int n = 0; n < 300; n++) {
             s.ingest(List.of(upserts(2L * n, 2L * n + 2, "a")));
         }
         done.set(true);
         reader.join(10_000);
+        assertThat(reader.isAlive()).as("reader stopped").isFalse();
         assertThat(torn.get()).isNull();
         assertThat(seen.getFirst()).isZero();
         assertThat(seen).isSorted();
@@ -289,16 +309,25 @@ class LsmStoreTest {
         LsmStore s = store(3, 2, 1_000_000);
         int writers = 8;
         int batchesPerWriter = 50;
-        try (ExecutorService pool = Executors.newFixedThreadPool(writers)) {
+        ExecutorService pool = Executors.newFixedThreadPool(writers);
+        try {
+            List<Future<?>> futures = new ArrayList<>();
             for (int w = 0; w < writers; w++) {
                 int writer = w;
-                pool.submit(() -> {
-                    for (int b = 0; b < batchesPerWriter; b++) {
-                        long base = (long) (writer * batchesPerWriter + b) * 2;
-                        s.ingest(List.of(upserts(base, base + 2, "a")));
-                    }
-                });
+                futures.add(
+                        pool.submit(() -> {
+                            for (int b = 0; b < batchesPerWriter; b++) {
+                                long base = (long) (writer * batchesPerWriter + b) * 2;
+                                s.ingest(List.of(upserts(base, base + 2, "a")));
+                            }
+                        }));
             }
+            // A writer's exception surfaces here, and a deadlock fails instead of hanging.
+            for (Future<?> f : futures) {
+                f.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow(); // close() would wait forever on a deadlocked writer
         }
         check(s);
         assertThat(s.query(0).total()).isEqualTo(writers * batchesPerWriter * 2L);
@@ -324,32 +353,30 @@ class LsmStoreTest {
     @Test
     void aTwoBatchFirstMessageIsAppliedInOrder() {
         LsmStore s = store();
-        s.ingest(
-                List.of(
-                        upserts(0, 2, "a"),
-                        List.of(
-                                new LsmRow(1, "n1", "b", "upsert"),
-                                new LsmRow(0, "n0", "", "delete"))));
+        s.ingest(List.of(upserts(0, 2, "v1"), List.of(new LsmRow(1, "n1", "v2", "upsert"))));
         check(s);
-        assertThat(values(s)).containsExactly("1=b");
+        assertThat(values(s)).containsExactly("0=v1", "1=v2");
+        assertThat(s.layerParts()).containsExactly(2, 0, 0, 0);
     }
 
     @Test
+    @ResourceLock(LogCapture.LOGBACK)
     void aBatchOverMaxRowsIsRefusedWholeAndFreezesTheStore() {
         LsmStore s = store(4, 8, 10);
         write(s, upserts(0, 8, "a"));
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        Logger logger = (Logger) LoggerFactory.getLogger(LsmStore.class);
-        logger.addAppender(log);
-        try {
+        List<String> allA = LongStream.range(0, 8).mapToObj(i -> i + "=a").toList();
+        try (LogCapture log = LogCapture.attach(LsmStore.class)) {
             // Ids 6 and 7 would supersede rows of the first part, 8..12 are new.
             assertThatThrownBy(() -> s.ingest(List.of(upserts(6, 12, "b"))))
                     .isInstanceOf(StoreFullException.class)
                     .hasMessage("stream store full: 8 rows held, max_rows 10; message discarded");
             check(s);
-            assertThat(ids(s)).containsExactlyElementsOf(LongStream.range(0, 8).boxed().toList());
-            assertThat(s.stats().full()).isTrue();
+            assertThat(values(s)).containsExactlyElementsOf(allA);
+            assertThat(liveBits(s)).as("nothing was killed").containsExactly(nTrue(8));
+            LsmStore.Stats stats = s.stats();
+            assertThat(List.of(stats.rows(), stats.parts())).containsExactly(8L, 1L);
+            assertThat(stats.full()).isTrue();
+            assertThat(stats.refusedBatchesTotal()).isEqualTo(1);
             ILoggingEvent first = log.list.getFirst();
             assertThat(first.getFormattedMessage()).startsWith("FATAL:");
             assertThat(keyValues(first))
@@ -360,19 +387,27 @@ class LsmStoreTest {
                     .containsEntry("rows", 6L)
                     .containsEntry("stored", 6L);
             // Frozen: a batch that fits, and one that only deletes, are refused.
-            assertThatThrownBy(() -> s.ingest(List.of(upserts(0, 1, "c"))))
-                    .isInstanceOf(StoreFullException.class);
-            assertThatThrownBy(() -> s.ingest(List.of(deletes(0))))
-                    .isInstanceOf(StoreFullException.class);
+            for (List<LsmRow> frozen : List.of(upserts(20, 21, "c"), deletes(1))) {
+                assertThatThrownBy(() -> s.ingest(List.of(frozen)))
+                        .isInstanceOfSatisfying(
+                                StoreFullException.class,
+                                e -> {
+                                    assertThat(e.held()).isEqualTo(8);
+                                    assertThat(e.maxRows()).isEqualTo(10);
+                                });
+                check(s);
+            }
             assertThat(keyValues(log.list.getLast())).doesNotContainKey("stored");
             // An empty batch carries nothing to refuse.
-            s.ingest(List.of(List.of()));
-            check(s);
+            write(s, List.of());
             assertThat(s.stats().refusedBatchesTotal()).isEqualTo(3);
             assertThat(log.list).hasSize(3);
-        } finally {
-            logger.detachAppender(log);
+            assertThat(values(s)).containsExactlyElementsOf(allA);
         }
+    }
+
+    private static List<Boolean> nTrue(int n) {
+        return Collections.nCopies(n, true);
     }
 
     private static Map<String, Object> keyValues(ILoggingEvent e) {
@@ -392,9 +427,20 @@ class LsmStoreTest {
         assertThat(s.stats().rows()).isEqualTo(4);
         assertThat(s.stats().liveRows()).isEqualTo(3);
         assertThatThrownBy(() -> s.ingest(List.of(upserts(10, 11, "c"))))
-                .isInstanceOf(StoreFullException.class);
+                .isInstanceOfSatisfying(
+                        StoreFullException.class,
+                        e -> {
+                            assertThat(e.held()).isEqualTo(4);
+                            assertThat(e.maxRows()).isEqualTo(4);
+                        });
+        assertThat(s.stats().full()).isTrue();
     }
 
+    /**
+     * A batch is measured by the rows it would store, after the newest-per-id dedup and without its
+     * deletes: one that fills the cap exactly is accepted, and so is a delete-only batch at the
+     * cap.
+     */
     @Test
     void aBatchIsMeasuredByTheRowsItWouldStore() {
         LsmStore s = store(4, 8, 3);
@@ -407,6 +453,11 @@ class LsmStoreTest {
                         new LsmRow(5, "n", "z", "upsert"),
                         new LsmRow(6, "n", "", "delete")));
         assertThat(values(s)).containsExactly("0=a", "1=a", "5=z");
+        assertThat(s.stats().rows()).isEqualTo(3);
+        write(s, deletes(0));
+        assertThat(values(s)).containsExactly("1=a", "5=z");
+        assertThat(s.stats().full()).isFalse();
+        assertThat(s.stats().refusedBatchesTotal()).isZero();
     }
 
     @Test

@@ -78,21 +78,8 @@ public class LsmStore {
      */
     private record Prepared(LsmRow[] stored, long[] deletes) {}
 
-    final int partsPerLayer;
-    final long maxRows;
-
     private final ReentrantLock writer = new ReentrantLock();
-
-    // Writer state, guarded by `writer`; package-private for LsmStoreTest's invariant checker.
-    final List<List<Part>> layers = new ArrayList<>();
-
-    /** Per layer: the part count at which its merge last failed, 0 when none. */
-    final int[] mergeFailedAt;
-
-    final Map<Long, Loc> index = new HashMap<>();
-    private long nextPart;
-
-    volatile Snapshot snapshot;
+    private long nextPart; // guarded by `writer`
     private volatile boolean full;
     private volatile boolean poisoned;
     private final AtomicLong refusedTotal = new AtomicLong();
@@ -101,7 +88,18 @@ public class LsmStore {
     /** Rows written into parts, merges included: over the rows stored, the write amplification. */
     private final AtomicLong writtenTotal = new AtomicLong();
 
-    // Test hooks: every merge fails; the next commit fails once it has changed the index.
+    // Package-private for LsmStoreTest. layers, mergeFailedAt and index are writer state, guarded
+    // by `writer`. The hooks make every merge fail, or the next commit fail once it has changed
+    // the index.
+    final int partsPerLayer;
+    final long maxRows;
+    final List<List<Part>> layers = new ArrayList<>();
+
+    /** Per layer: the part count at which its merge last failed, 0 when none. */
+    final int[] mergeFailedAt;
+
+    final Map<Long, Loc> index = new HashMap<>();
+    volatile Snapshot snapshot;
     volatile boolean failMerges;
     volatile boolean failNextCommit;
 

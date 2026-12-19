@@ -3,9 +3,6 @@ package com.example.template.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import com.example.template.config.AppSettings;
 import com.example.template.config.IngestSettings;
 import com.example.template.core.CorrelationId;
@@ -21,6 +18,7 @@ import com.example.template.dto.health.ReadinessStatus;
 import com.example.template.dto.health.StreamStoreStats;
 import com.example.template.health.DependencyHealthProbe;
 import com.example.template.ingestion.ConnectionState;
+import com.example.template.support.LogCapture;
 import com.example.template.support.TestSettings;
 import io.micronaut.core.propagation.PropagatedContext;
 import java.time.Duration;
@@ -28,6 +26,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -295,12 +294,9 @@ class HealthServiceTest {
      * id.
      */
     @Test
+    @ResourceLock(LogCapture.LOGBACK)
     void probeLogLinesCarryTheRequestCorrelationId() {
-        Logger logger = (Logger) LoggerFactory.getLogger("test.probe");
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        try {
+        try (LogCapture log = LogCapture.attach("test.probe")) {
             HealthService svc = service(1.0, probe("a", false));
             try (PropagatedContext.Scope ignored =
                     PropagatedContext.getOrEmpty()
@@ -308,13 +304,11 @@ class HealthServiceTest {
                             .propagate()) {
                 svc.readiness();
             }
-            assertThat(appender.list)
+            assertThat(log.list)
                     .isNotEmpty()
                     .allSatisfy(e ->
                             assertThat(e.getMDCPropertyMap())
                                     .containsEntry(CorrelationId.MDC_KEY, "cid-probe-1"));
-        } finally {
-            logger.detachAppender(appender);
         }
     }
 

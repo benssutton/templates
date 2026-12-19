@@ -5,6 +5,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.testcontainers.clickhouse.ClickHouseContainer;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -19,6 +21,7 @@ import org.testcontainers.utility.DockerImageName;
  * with {@code super.getProperties()} to add test-specific properties.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ResourceLock(value = LogCapture.LOGBACK, mode = ResourceAccessMode.READ)
 public abstract class IntegrationSupport implements TestPropertyProvider {
 
     protected static final PostgreSQLContainer<?> POSTGRES =

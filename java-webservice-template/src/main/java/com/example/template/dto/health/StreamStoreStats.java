@@ -7,8 +7,9 @@ import io.micronaut.serde.annotation.Serdeable;
  * The in-memory stream store's size and capacity state. {@code rows}: rows held, dead ones included
  * (what lsm-max-rows caps); {@code liveRows}: what /data/cache serves; {@code full}: a message
  * would have exceeded maxRows, so every new message is refused until the store is rebuilt (reads
- * still serve, so readiness stays up); {@code poisoned}: a write failed mid-commit, so every later
- * write is refused and readiness fails until restart.
+ * still serve, so readiness stays up unless INGEST_STALE_FAILS_READINESS is on: a refused message
+ * does not count as a batch, so a full store goes stale); {@code poisoned}: a write failed
+ * mid-commit, so every later write is refused and readiness fails until restart.
  */
 @Serdeable
 public record StreamStoreStats(

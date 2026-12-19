@@ -3,11 +3,14 @@ package com.example.template;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.template.config.AppSettings;
+import com.example.template.support.LogCapture;
 import io.micronaut.context.annotation.Property;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 
 /**
  * The OpenAPI title and version are compile-time literals on {@link Application}; this keeps them
@@ -16,6 +19,7 @@ import org.junit.jupiter.api.Test;
 @Property(name = "datasources.default.enabled", value = "false")
 @Property(name = "datasources.clickhouse.enabled", value = "false")
 @MicronautTest(startApplication = false)
+@ResourceLock(value = LogCapture.LOGBACK, mode = ResourceAccessMode.READ)
 class OpenApiInfoTest {
 
     @Inject AppSettings settings;

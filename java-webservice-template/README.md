@@ -136,7 +136,9 @@ read an immutable snapshot built from the last write. The merge key is `id` only
 included. A message whose rows would exceed it is refused whole and the store freezes:
 that message and every later one get 507 over HTTP and are REJECTED on the stream, each
 logged once at ERROR as `FATAL:` (key-values `fatal=true`, `held`, `max_rows`, ...),
-while reads keep serving and readiness stays up. `/health/status` shows
+while reads keep serving and readiness stays up, unless `INGEST_STALE_FAILS_READINESS`
+is on: a refused message does not count as a batch, so a full store goes stale.
+`/health/status` shows
 `ingest.store.full`, and `/metrics` shows `lsm_full` and `lsm_refused_batches_total`.
 Only a restart (or a refresh from a persistent store) unfreezes it. Size L, P and the
 cap against batch rate, rebuild frequency and RAM: a merge into the top layer copies up
