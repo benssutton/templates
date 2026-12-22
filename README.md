@@ -111,7 +111,7 @@ One entry point, identical locally and in GitHub Actions: `python run_CICD.py` (
 | `run_CICD.py list` | services and whether they are ready or wip |
 | `run_CICD.py changed [--base origin/main]` | services affected by your changes |
 | `run_CICD.py changed fast` / `check` / `ci` | run a step set on changed services only |
-| `run_CICD.py python\|java\|rust <step...>` | one service (`fmt`, `fmt-check`, `lint`, `typecheck`, `test`, `deny`, `unused`, `doc`, `build-image`, `scan-image`, `k6-smoke`, `k6-load`, ...) |
+| `run_CICD.py python\|java\|rust <step...>` | one service (`fmt`, `fmt-check`, `lint`, `typecheck`, `test`, `deny`, `unused`, `doc`, `mutants`, `build-image`, `scan-image`, `k6-smoke`, `k6-load`, ...) |
 | `run_CICD.py security [trivy\|osv\|gitleaks\|semgrep]` | repo-wide scanners (Docker) |
 | `run_CICD.py sonar <service>` | local SonarQube analysis (see sonar/README.md) |
 

@@ -29,11 +29,21 @@ def _network() -> str:
     return nets[0]
 
 
+def _build_output(service: Service) -> list[str]:
+    """Scanner mounts that empty Rust's build output, keeping target/sonar (the coverage report).
+    Java's target/ stays: the scanner reads its classes and JaCoCo report."""
+    target = ROOT / service.path / "target"
+    if service.language != "rust" or not target.is_dir():
+        return []
+    hidden = sorted(d.name for d in target.iterdir() if d.is_dir() and d.name != "sonar")
+    return [arg for name in hidden for arg in ("--tmpfs", f"/usr/src/target/{name}")]
+
+
 def scanner_command(service: Service, network: str) -> list[str]:
     """The `docker run` for the scanner. The token is forwarded by name (-e SONAR_TOKEN), never by value."""
     return ["docker", "run", "--rm", "--network", network,
             "-e", "SONAR_HOST_URL=http://sonarqube:9000", "-e", "SONAR_TOKEN",
-            "-v", f"{ROOT / service.path}:/usr/src", tools.SONAR_SCANNER]
+            "-v", f"{ROOT / service.path}:/usr/src", *_build_output(service), tools.SONAR_SCANNER]
 
 
 def to_container_lcov(text: str, service_dir: Path) -> str:

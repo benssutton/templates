@@ -77,3 +77,14 @@ def test_rust_scanner_reads_the_rewritten_report():
     text = (ROOT / "rust-webservice-template" / "sonar-project.properties").read_text(encoding="utf-8")
     assert "sonar.rust.lcov.reportPaths=target/sonar/lcov.info" in text
     assert "sonar.rust.clippy.enabled=false" in text
+
+
+def test_rust_scanner_does_not_walk_the_build_output(monkeypatch, tmp_path):
+    # Several sensors walk the whole tree; target/ is many GB. The report's folder stays.
+    for name in ("debug", "llvm-cov-target", "sonar"):
+        (tmp_path / "rust-webservice-template" / "target" / name).mkdir(parents=True)
+    monkeypatch.setattr(sonar, "ROOT", tmp_path)
+    cmd = sonar.scanner_command(services.get("rust"), "n")
+    hidden = [cmd[i + 1] for i, a in enumerate(cmd) if a == "--tmpfs"]
+    assert hidden == ["/usr/src/target/debug", "/usr/src/target/llvm-cov-target"]
+    assert "--tmpfs" not in sonar.scanner_command(services.get("java"), "n")  # needs target/classes
