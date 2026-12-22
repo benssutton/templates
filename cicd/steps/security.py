@@ -20,6 +20,29 @@ SKIP_DIRS = "target,node_modules,.venv,__pycache__,.git,.claude"  # top-level na
 TRIVY_SKIP = "**/target,**/node_modules,**/.venv,**/__pycache__,**/.git,**/.claude"
 
 
+BIG_DIRS = ("target", "node_modules", ".venv")
+
+
+def git_ignored(paths: list[str], root: Path) -> set[str]:
+    done = subprocess.run(["git", "check-ignore", "--no-index", "--stdin", "-z"], cwd=root,
+                          input="\0".join(paths).encode(), capture_output=True)
+    if done.returncode not in (0, 1):  # 1 = nothing ignored
+        raise StepFailed(f"git check-ignore failed: {done.stderr.decode().strip()}")
+    return set(done.stdout.decode().split("\0"))
+
+
+def hidden_dirs(root: Path | None = None) -> list[str]:
+    """Build output and environments to mount empty in scanner containers. Skip lists do not
+    stop a scanner's git status from reading them, which takes many minutes through the mount.
+    Only directories that exist (Docker would create a missing one, root-owned on Linux) and
+    that git ignores (so nothing committed is ever hidden)."""
+    root = root or ROOT
+    parents = ["", *(f"{s.path}/" for s in SERVICES)]
+    found = [f"{p}{d}" for p in parents for d in BIG_DIRS if (root / p / d).is_dir()]
+    ignored = git_ignored([f"{f}/" for f in found], root) if found else set()
+    return sorted(f for f in found if f"{f}/" in ignored or f in ignored)
+
+
 def _sarif(name: str) -> list[str]:
     d = os.environ.get("CICD_SARIF_DIR")
     return ["--format", "sarif", "--output", f"/src/{d}/{name}.sarif"] if d else []
@@ -34,12 +57,14 @@ def trivy_args() -> list[str]:
     return ["fs", "--scanners", "vuln,secret,misconfig", "--offline-scan",
             "--severity", "HIGH,CRITICAL", "--exit-code", "1",
             "--skip-dirs", TRIVY_SKIP, "--timeout", "15m",
+            "--skip-version-check", "--disable-telemetry",
             "--ignorefile", "/src/.trivyignore",
             *_sarif("trivy"), "/src"]
 
 
 def trivy() -> None:
-    docker_run(tools.TRIVY, trivy_args(), mounts={"cicd-trivy-cache": "/root/.cache"})
+    docker_run(tools.TRIVY, trivy_args(), mounts={"cicd-trivy-cache": "/root/.cache"},
+               hide=hidden_dirs())
 
 
 def maven_sbom_args(service: Service) -> list[str]:
@@ -60,11 +85,7 @@ def osv_targets(root: Path = ROOT) -> list[str]:
     Gitignored entries are dropped too: osv exits 127 when given one explicitly."""
     skip = {*SKIP_DIRS.split(","), *(s.path for s in SERVICES if s.language == "java")}
     names = [p.name for p in sorted(root.iterdir()) if p.name not in skip]
-    done = subprocess.run(["git", "check-ignore", "--no-index", "--stdin", "-z"], cwd=root,
-                          input="\0".join(names).encode(), capture_output=True)
-    if done.returncode not in (0, 1):  # 1 = nothing ignored
-        raise StepFailed(f"git check-ignore failed: {done.stderr.decode().strip()}")
-    ignored = set(done.stdout.decode().split("\0"))
+    ignored = git_ignored(names, root)
     return [f"/src/{n}" for n in names if n not in ignored]
 
 
@@ -76,7 +97,9 @@ def osv() -> None:
         if not (ROOT / sbom).is_file():
             raise StepFailed(f"SBOM not generated: {sbom}")
         sboms.append(f"/src/{sbom.as_posix()}")
-    docker_run(tools.OSV, osv_args(sboms, osv_targets()))
+    sbom_dirs = {f"{s.path}/target" for s in SERVICES if s.language == "java"}
+    docker_run(tools.OSV, osv_args(sboms, osv_targets()),
+               hide=[d for d in hidden_dirs() if d not in sbom_dirs])
 
 
 def require_git_history(root: Path | None = None) -> None:
@@ -91,7 +114,7 @@ def require_git_history(root: Path | None = None) -> None:
 def gitleaks() -> None:
     require_git_history()
     docker_run(tools.GITLEAKS, ["detect", "--source", "/src", "--config", "/src/.gitleaks.toml",
-                                "--redact", "--no-banner"])
+                                "--redact", "--no-banner"], hide=hidden_dirs())
 
 
 def _index_env() -> list[str]:
@@ -110,7 +133,7 @@ def gitleaks_staged() -> None:
     """Secrets in the commit being made (the pre-commit hook); `gitleaks` covers the history."""
     require_git_history()
     docker_run(tools.GITLEAKS, ["git", "--pre-commit", "--staged", "--config", "/src/.gitleaks.toml",
-                                "--redact", "--no-banner", "/src"], env=_index_env())
+                                "--redact", "--no-banner", "/src"], env=_index_env(), hide=hidden_dirs())
 
 
 def drop_suppressed_results(sarif: Path) -> None:
@@ -133,7 +156,7 @@ def semgrep() -> None:
     if d:
         args += ["--sarif", f"--sarif-output=/src/{d}/semgrep.sarif"]
     try:
-        docker_run(tools.SEMGREP, [*args, "/src"])
+        docker_run(tools.SEMGREP, [*args, "/src"], hide=hidden_dirs())
     finally:
         # Also on failure: the workflow uploads the SARIF whatever the scan's result.
         sarif = ROOT / d / "semgrep.sarif" if d else None

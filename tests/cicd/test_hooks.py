@@ -28,7 +28,7 @@ def test_pre_commit_scans_the_index_and_pre_push_compares_with_origin_main():
 def calls(monkeypatch):
     seen = []
     monkeypatch.setattr(security, "require_git_history", lambda: None)
-    monkeypatch.setattr(security, "docker_run", lambda image, args, mounts=None, env=None: seen.append((args, env)))
+    monkeypatch.setattr(security, "docker_run", lambda image, args, mounts=None, env=None, **_: seen.append((args, env)))
     monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
     return seen
 

@@ -78,7 +78,7 @@ def test_osv_fails_on_a_vulnerable_sbom_component():
 def test_trivy_fs_never_resolves_poms_against_maven_central(monkeypatch):
     # Maven Central 429s shared CI IPs; Java deps are covered by OSV's SBOM + the image scan.
     calls = []
-    monkeypatch.setattr(security, "docker_run", lambda image, args, mounts=None: calls.append((image, args, mounts)))
+    monkeypatch.setattr(security, "docker_run", lambda image, args, mounts=None, **_: calls.append((image, args, mounts)))
     security.trivy()
     [(image, args, mounts)] = calls
     assert image == tools.TRIVY and args[0] == "fs" and "--offline-scan" in args
@@ -126,7 +126,7 @@ def test_semgrep_sarif_omits_suppressed_results(monkeypatch, tmp_path, fails):
     monkeypatch.setattr(security, "ROOT", tmp_path)
     monkeypatch.setenv("CICD_SARIF_DIR", "sarif")
 
-    def fake_semgrep(image, args, mounts=None):
+    def fake_semgrep(image, args, mounts=None, **_):
         (tmp_path / "sarif" / "semgrep.sarif").write_text(json.dumps({"runs": [{"results": [
             _result("live", suppressed=False), _result("nosem", suppressed=True)]}]}))
         if fails:
