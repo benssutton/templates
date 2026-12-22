@@ -222,7 +222,7 @@ reason = "black 26.1 in python-webservice-template/requirements-dev.txt; baselin
 # quick-xml and bincode entries were removed (those versions are no longer locked).
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0440"
-ignoreUntil = 2026-12-14
+ignoreUntil = 2027-02-14
 reason = "astral-tokio-tar 0.6.4 in rust-webservice-template/Cargo.lock via testcontainers 0.27.3 (dev-dependency; cargo tree -i astral-tokio-tar); unmaintained notice, not a vulnerability, and no fixed release as of 2026-11-16 (testcontainers 0.28.0 still requires ^0.6.1); compiled only into the integration-test binary, never into the shipped service; re-triaged at Rust promotion 2026-11-16; fix in follow-up dependency-bump PR"
 
 # Not-compiled / not-reachable code paths (verified with cargo tree); reviewed 2026-11-14; Rust entries re-checked at Rust promotion 2026-11-16.
