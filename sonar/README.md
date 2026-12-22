@@ -8,12 +8,21 @@ The Community edition has no monorepo support, so each service is its own Sonar 
 
 1. Start Docker Desktop, then `docker compose -f sonar/compose.yml up -d`; wait for
    http://localhost:9000 (log in `admin` / `admin`, set a new password).
-2. My Account -> Security -> generate a **user token**; set it for your user, e.g.
+2. For Rust only: the server does not bundle a Rust analyzer. Download the jar from
+   https://github.com/SonarQubeCommunity/sonar-rust/releases (1.8.1 is in use), check it
+   against its `.sha256`, then:
+
+       docker cp sonar-rust-plugin-<version>.jar sonar-sonarqube-1:/opt/sonarqube/extensions/plugins/
+       docker restart sonar-sonarqube-1
+
+   It lives in the `sonar_extensions` volume, so it survives restarts but not `down -v`.
+3. My Account -> Security -> generate a **user token**; set it for your user, e.g.
    PowerShell: `[Environment]::SetEnvironmentVariable("SONARQUBE_TOKEN", "<token>", "User")`
    (restart the terminal / VS Code afterwards). Never commit the token.
-3. Analyse: `python run_CICD.py sonar <python|java|rust>`. Python runs pytest with coverage
-   (`coverage.xml`), Java runs `mvnw verify` (JaCoCo, `target/site/jacoco/jacoco.xml`), Rust is
-   scanned without tests (no Rust coverage is imported). Then the pinned
+4. Analyse: `python run_CICD.py sonar <python|java|rust>`. Python runs pytest with coverage
+   (`coverage.xml`), Java runs `mvnw verify` (JaCoCo, `target/site/jacoco/jacoco.xml`), Rust runs
+   the `test` step (cargo-llvm-cov, needs Docker) and rewrites `lcov.info` with container paths
+   to `target/sonar/lcov.info`. Sonar does not run Clippy (the `lint` step does). Then the pinned
    `sonarsource/sonar-scanner-cli` container runs against the service's `sonar-project.properties`.
    The scanner joins SonarQube's Docker network and talks to `sonarqube:9000` directly (not
    `localhost`), so the server must be running; the step fails fast if it is not.

@@ -40,6 +40,7 @@ def test(s: Service) -> None:
     # `coverage` gates on its profiles instead of running the suite again.
     # A plain run (not --no-report) clears stale profiles first.
     # Requires `cargo install cargo-llvm-cov` and the llvm-tools-preview component.
+    (_dir(s) / "lcov.info").unlink(missing_ok=True)  # never leave an earlier run's coverage behind
     run(["cargo", "llvm-cov", "--all-features", "--all-targets", "--lcov", "--output-path", "lcov.info"],
         _dir(s), env=_test_env())
     run(["cargo", "test", "--doc", "--all-features"], _dir(s), env=_test_env())  # llvm-cov skips these

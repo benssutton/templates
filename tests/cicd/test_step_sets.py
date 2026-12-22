@@ -33,7 +33,7 @@ def test_rust_ci_builds_scans_and_smokes():
 
 
 @pytest.mark.parametrize("step", ["test", "coverage"])
-def test_rust_test_steps_pass_smf_python(monkeypatch, step):
+def test_rust_test_steps_pass_smf_python(monkeypatch, tmp_path, step):
     # tests/it/smf_interop.rs needs SMF_PYTHON; default is the pipeline's interpreter.
     import sys
 
@@ -42,6 +42,7 @@ def test_rust_test_steps_pass_smf_python(monkeypatch, step):
     calls = []
     monkeypatch.setattr(rust_steps, "run", lambda cmd, cwd, env=None: calls.append(env))
     monkeypatch.delenv("SMF_PYTHON", raising=False)
+    monkeypatch.setattr(rust_steps, "_dir", lambda s: tmp_path)
     rust_steps.STEPS[step](services.get("rust"))
     assert calls[0]["SMF_PYTHON"] == sys.executable
     assert "PATH" in calls[0]  # the rest of the environment is kept
@@ -52,8 +53,10 @@ def test_rust_test_steps_pass_smf_python(monkeypatch, step):
     assert calls[0]["SMF_PYTHON"] == "/opt/other/python"
 
 
-def _rust_commands(monkeypatch, step):
+def _rust_commands(monkeypatch, tmp_path, step):
     from cicd import services
+
+    monkeypatch.setattr(rust_steps, "_dir", lambda s: tmp_path)
 
     calls = []
     monkeypatch.setattr(rust_steps, "run", lambda cmd, cwd, env=None: calls.append((cmd, env)))
@@ -61,19 +64,19 @@ def _rust_commands(monkeypatch, step):
     return calls
 
 
-def test_rust_unused_dependencies_step(monkeypatch):
-    assert _rust_commands(monkeypatch, "unused")[0][0] == ["cargo", "machete"]
+def test_rust_unused_dependencies_step(monkeypatch, tmp_path):
+    assert _rust_commands(monkeypatch, tmp_path, "unused")[0][0] == ["cargo", "machete"]
 
 
-def test_rust_doc_step_denies_warnings(monkeypatch):
-    [(cmd, env)] = _rust_commands(monkeypatch, "doc")
+def test_rust_doc_step_denies_warnings(monkeypatch, tmp_path):
+    [(cmd, env)] = _rust_commands(monkeypatch, tmp_path, "doc")
     assert cmd == ["cargo", "doc", "--no-deps", "--all-features"]
     assert env["RUSTDOCFLAGS"] == "-D warnings"
 
 
-def test_rust_test_step_also_runs_doctests(monkeypatch):
+def test_rust_test_step_also_runs_doctests(monkeypatch, tmp_path):
     # llvm-cov --all-targets does not run them.
-    cmds = [cmd for cmd, _ in _rust_commands(monkeypatch, "test")]
+    cmds = [cmd for cmd, _ in _rust_commands(monkeypatch, tmp_path, "test")]
     assert ["cargo", "test", "--doc", "--all-features"] in cmds
 
 
@@ -82,3 +85,9 @@ def test_ci_installs_the_cargo_tools_the_rust_job_runs():
 
     workflow = (ROOT / ".github" / "workflows" / "service-rust.yml").read_text(encoding="utf-8")
     assert "tool: cargo-llvm-cov,cargo-deny,cargo-machete" in workflow
+
+
+def test_rust_test_step_removes_the_previous_coverage_report_first(monkeypatch, tmp_path):
+    (tmp_path / "lcov.info").write_text("stale")
+    _rust_commands(monkeypatch, tmp_path, "test")
+    assert not (tmp_path / "lcov.info").exists()

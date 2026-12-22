@@ -6,9 +6,11 @@ import os
 import subprocess
 import sys
 
-from cicd.common import PY, ROOT, run as sh
+from pathlib import Path
+
+from cicd.common import PY, ROOT, StepFailed, run as sh
 from cicd.services import Service
-from cicd.steps import tools
+from cicd.steps import rust_steps, tools
 from cicd.steps.java_steps import _mvnw
 
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "sonar" / "compose.yml")]
@@ -34,6 +36,29 @@ def scanner_command(service: Service, network: str) -> list[str]:
             "-v", f"{ROOT / service.path}:/usr/src", tools.SONAR_SCANNER]
 
 
+def to_container_lcov(text: str, service_dir: Path) -> str:
+    """cargo-llvm-cov writes host paths; the scanner sees the service directory at /usr/src."""
+    lines = []
+    for line in text.splitlines():
+        if line.startswith("SF:") and Path(line[3:]).is_relative_to(service_dir):
+            line = "SF:/usr/src/" + Path(line[3:]).relative_to(service_dir).as_posix()
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def _rust_coverage(service: Service, svc_dir: Path) -> None:
+    """Run the tests, then write the report where sonar-project.properties reads it."""
+    report = svc_dir / "target" / "sonar" / "lcov.info"
+    report.unlink(missing_ok=True)  # a failed run must not leave stale coverage to be scanned
+    rust_steps.test(service)
+    raw = svc_dir / "lcov.info"
+    if not raw.is_file():
+        raise StepFailed(f"the test run wrote no coverage report: {raw}")
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(to_container_lcov(raw.read_text(encoding="utf-8"), svc_dir),
+                      encoding="utf-8", newline="\n")
+
+
 def run(service: Service) -> None:
     token = os.environ.get("SONARQUBE_TOKEN")
     if not token:
@@ -44,5 +69,6 @@ def run(service: Service) -> None:
         sh([PY, "-m", "pytest", "tests/", "--cov", "--cov-report=xml"], svc_dir)
     elif service.language == "java":
         sh([_mvnw(service), "-B", "verify"], svc_dir)
-    # rust: no coverage import, scan only
+    elif service.language == "rust":
+        _rust_coverage(service, svc_dir)
     sh(scanner_command(service, network), env=dict(os.environ, SONAR_TOKEN=token))
