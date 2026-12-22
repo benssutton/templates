@@ -137,7 +137,7 @@ fn round3(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
 
-fn task_failed(what: &str, err: tokio::task::JoinError) -> StoreError {
+fn task_failed(what: &str, err: &tokio::task::JoinError) -> StoreError {
     StoreError::Internal(format!("{what} task failed: {err}"))
 }
 
@@ -255,7 +255,7 @@ impl StreamIngestService {
             })
         })
         .await
-        .map_err(|e| task_failed("LSM validate", e))??;
+        .map_err(|e| task_failed("LSM validate", &e))??;
         Ok(())
     }
 
@@ -282,7 +282,7 @@ impl StreamIngestService {
         };
         tokio::spawn(task.instrument(tracing::Span::current()))
             .await
-            .map_err(|e| task_failed("LSM write", e))?
+            .map_err(|e| task_failed("LSM write", &e))?
     }
 
     /// `POST /data/ingest`: ingest, then count the outcome like a delivery.
@@ -353,6 +353,28 @@ impl StreamIngestService {
         }
     }
 
+    /// Log a transport failure, then back off, or request shutdown at the
+    /// limit. Returns false when the loop should end.
+    async fn retry_transport(
+        &self,
+        err: &anyhow::Error,
+        failures: u32,
+        max_failures: u32,
+        backoff: &Backoff,
+    ) -> bool {
+        tracing::error!(
+            error = %format!("{err:#}"),
+            "consumer next_delivery() failed (failure {failures}/{max_failures})"
+        );
+        if max_failures > 0 && failures >= max_failures {
+            tracing::error!("ingest: {failures} consecutive failures; requesting shutdown");
+            self.shutdown
+                .trigger("ingest: consecutive consumer failures");
+            return false;
+        }
+        self.pause(backoff.jittered(failures)).await
+    }
+
     async fn run(self: Arc<Self>) {
         let backoff = Backoff {
             max_attempts: u32::MAX,
@@ -399,19 +421,10 @@ impl StreamIngestService {
                 }
                 Err(err) => {
                     transport_failures += 1;
-                    tracing::error!(
-                        error = %format!("{err:#}"),
-                        "consumer next_delivery() failed (failure {transport_failures}/{max_failures})"
-                    );
-                    if max_failures > 0 && transport_failures >= max_failures {
-                        tracing::error!(
-                            "ingest: {transport_failures} consecutive failures; requesting shutdown"
-                        );
-                        self.shutdown
-                            .trigger("ingest: consecutive consumer failures");
-                        break;
-                    }
-                    if !self.pause(backoff.jittered(transport_failures)).await {
+                    if !self
+                        .retry_transport(&err, transport_failures, max_failures, &backoff)
+                        .await
+                    {
                         break;
                     }
                 }

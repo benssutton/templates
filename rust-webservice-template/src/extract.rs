@@ -16,7 +16,7 @@ use axum::http::request::Parts;
 use garde::Validate;
 use serde::de::DeserializeOwned;
 
-fn report(report: garde::Report) -> AppError {
+fn report(report: &garde::Report) -> AppError {
     AppError::Unprocessable(report.to_string().trim().replace('\n', "; "))
 }
 
@@ -37,13 +37,13 @@ where
             .await
             .map_err(|rejection| match rejection {
                 JsonRejection::JsonDataError(e) => AppError::Unprocessable(e.body_text()),
-                JsonRejection::BytesRejection(e) => bytes_rejection(e, compressed),
+                JsonRejection::BytesRejection(e) => bytes_rejection(&e, compressed),
                 JsonRejection::MissingJsonContentType(e) => {
                     AppError::UnsupportedMediaType(e.body_text())
                 }
                 other => AppError::BadRequest(other.body_text()),
             })?;
-        value.validate().map_err(report)?;
+        value.validate().map_err(|r| report(&r))?;
         Ok(Self(value))
     }
 }
@@ -63,17 +63,17 @@ where
         let Query(value) = Query::<T>::from_request_parts(parts, state)
             .await
             .map_err(|e: QueryRejection| AppError::Unprocessable(e.body_text()))?;
-        value.validate().map_err(report)?;
+        value.validate().map_err(|r| report(&r))?;
         Ok(Self(value))
     }
 }
 
 /// A decoder error on a body that arrived zstd/gzip-encoded is a bad
 /// encoding; any other read error keeps axum's own text.
-fn bytes_rejection(rejection: BytesRejection, compressed: bool) -> AppError {
+fn bytes_rejection(rejection: &BytesRejection, compressed: bool) -> AppError {
     if rejection.status() == axum::http::StatusCode::PAYLOAD_TOO_LARGE {
         AppError::PayloadTooLarge("request body exceeds max_request_body_bytes".into())
-    } else if compressed && is_decode_error(&rejection) {
+    } else if compressed && is_decode_error(rejection) {
         AppError::BadRequest("Malformed compressed request body".into())
     } else {
         AppError::BadRequest(rejection.body_text())
@@ -147,7 +147,7 @@ impl<S: Send + Sync> FromRequest<S> for ArrowStream {
         let compressed = is_compressed(&req);
         let body = Bytes::from_request(req, state)
             .await
-            .map_err(|e| bytes_rejection(e, compressed))?;
+            .map_err(|e| bytes_rejection(&e, compressed))?;
         let decoded = crate::core::boundary_timing::timed(
             "ingest.decode",
             tokio::task::spawn_blocking(move || decode_stream(&body)),

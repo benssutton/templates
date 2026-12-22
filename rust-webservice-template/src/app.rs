@@ -91,7 +91,7 @@ pub async fn create_app(settings: Settings) -> anyhow::Result<App> {
         }
     };
     Ok(App {
-        router: router(state.clone()),
+        router: router(&state),
         state,
     })
 }
@@ -170,7 +170,7 @@ impl<B> OnResponse<B> for AccessLog {
 /// the fallback) after path matching, so the metrics layer can read
 /// `MatchedPath`. The concurrency limit is a global one for that reason: a
 /// plain `ConcurrencyLimitLayer` would give each route its own budget.
-pub fn router(state: AppState) -> Router {
+pub fn router(state: &AppState) -> Router {
     let settings = state.settings.clone();
     let shed = |limit: usize| {
         ServiceBuilder::new()

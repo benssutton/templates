@@ -20,7 +20,7 @@ fn now() -> u64 {
         .as_secs()
 }
 
-fn token(secret: &str, claims: Value) -> String {
+fn token(secret: &str, claims: &Value) -> String {
     encode(
         &Header::default(),
         &claims,
@@ -67,7 +67,7 @@ async fn off_by_default_every_route_is_open() {
 #[tokio::test]
 async fn a_valid_token_is_accepted() {
     let app = secured().await;
-    let ok = token(SECRET, valid_claims());
+    let ok = token(SECRET, &valid_claims());
     assert_eq!(get(&app, "/config", Some(&ok)).await.status(), 200);
 }
 
@@ -83,21 +83,21 @@ async fn a_missing_token_is_401() {
 #[tokio::test]
 async fn a_bad_signature_is_401() {
     let app = secured().await;
-    let forged = token("not-the-secret", valid_claims());
+    let forged = token("not-the-secret", &valid_claims());
     assert_unauthenticated(get(&app, "/config", Some(&forged)).await).await;
 }
 
 #[tokio::test]
 async fn an_expired_token_is_401() {
     let app = secured().await;
-    let expired = token(SECRET, json!({"exp": now() - 60, "aud": AUDIENCE}));
+    let expired = token(SECRET, &json!({"exp": now() - 60, "aud": AUDIENCE}));
     assert_unauthenticated(get(&app, "/config", Some(&expired)).await).await;
 }
 
 #[tokio::test]
 async fn a_wrong_audience_is_401() {
     let app = secured().await;
-    let other = token(SECRET, json!({"exp": now() + 300, "aud": "someone-else"}));
+    let other = token(SECRET, &json!({"exp": now() + 300, "aud": "someone-else"}));
     assert_unauthenticated(get(&app, "/config", Some(&other)).await).await;
 }
 

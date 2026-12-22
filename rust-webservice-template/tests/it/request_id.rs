@@ -129,7 +129,7 @@ async fn probe_failure_logs_carry_the_request_id() {
     )
     .unwrap();
     let app = TestApp::serve(App {
-        router: router(state.clone()),
+        router: router(&state),
         state,
     });
     let r = app

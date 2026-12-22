@@ -96,7 +96,7 @@ impl HealthService {
         let ingest_status = self.ingest_status(&ingest);
         let all_up = deps.iter().all(|d| d.status == Status::Up) && ingest_status == Status::Up;
         let mut checks: Vec<CheckResult> = deps.into_iter().map(CheckResult::probe).collect();
-        checks.push(CheckResult::ingest(ingest_status, ingest));
+        checks.push(CheckResult::ingest(ingest_status, &ingest));
         ReadinessResponse {
             status: if all_up {
                 Readiness::Ready

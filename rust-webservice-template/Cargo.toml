@@ -126,3 +126,13 @@ unsafe_code = "forbid"
 # bench crates allow them at their root.
 unwrap_used = "deny"
 expect_used = "deny"
+# Ownership noise and functions too long or branchy to review.
+needless_pass_by_value = "deny"
+redundant_clone = "deny"
+too_many_lines = "deny"
+cognitive_complexity = "deny"
+missing_panics_doc = "deny"
+# Leftover debugging and unfinished code.
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

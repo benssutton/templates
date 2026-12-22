@@ -120,7 +120,7 @@ impl CheckResult {
         }
     }
 
-    pub fn ingest(status: Status, ingest: IngestHealth) -> Self {
+    pub fn ingest(status: Status, ingest: &IngestHealth) -> Self {
         Self {
             name: "ingest".into(),
             status,

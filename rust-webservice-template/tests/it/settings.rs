@@ -18,6 +18,11 @@ fn defaults() {
     assert_eq!(s.ssl_keyfile, "./certs/key.pem");
     assert_eq!(s.ssl_certfile, "./certs/cert.pem");
     assert_eq!(s.mcp_name, "rust-template");
+}
+
+#[test]
+fn default_store_settings() {
+    let s = Settings::default();
     assert_eq!(
         s.postgres_url.expose_secret(),
         "postgresql://appuser:password@localhost:5432/appdb"
@@ -31,6 +36,11 @@ fn defaults() {
         ("localhost", 8123)
     );
     assert_eq!(s.redis_url.expose_secret(), "redis://localhost:6379/0");
+}
+
+#[test]
+fn default_ingest_and_resilience_settings() {
+    let s = Settings::default();
     assert_eq!((s.lsm_layers, s.lsm_parts_per_layer), (4, 8));
     assert_eq!(s.lsm_key_columns, vec!["id".to_string()]);
     assert_eq!(s.ingest_transport, IngestTransport::Noop);
@@ -55,6 +65,11 @@ fn defaults() {
     assert_eq!(s.correlation_id_header, "x-request-id");
     assert_eq!(s.cors_allow_origins, vec!["*".to_string()]);
     assert!(!s.cors_allow_credentials);
+}
+
+#[test]
+fn default_solace_settings() {
+    let s = Settings::default();
     // AMQP 1.0 plain text, not SMF (55555).
     assert_eq!((s.solace_host.as_str(), s.solace_port), ("localhost", 5672));
     // SASL rule: an empty username selects SASL ANONYMOUS, the only

@@ -60,7 +60,7 @@ fn rest_body<T: Serialize>(value: &T) -> Result<CallToolResult, ErrorData> {
 }
 
 /// The detail an HTTP client would get; the cause of a 5xx is logged, not returned.
-fn tool_error(err: AppError) -> ErrorData {
+fn tool_error(err: &AppError) -> ErrorData {
     err.log();
     if err.status().is_client_error() {
         ErrorData::invalid_params(err.detail(), None)
@@ -70,7 +70,7 @@ fn tool_error(err: AppError) -> ErrorData {
 }
 
 /// A missing resource is a tool result with `isError`, carrying the REST 404 body.
-fn not_found(err: AppError) -> Result<CallToolResult, ErrorData> {
+fn not_found(err: &AppError) -> Result<CallToolResult, ErrorData> {
     ContentBlock::json(serde_json::json!({ "detail": err.to_string() }))
         .map(|c| CallToolResult::error(vec![c]))
 }
@@ -86,7 +86,12 @@ impl McpHandler {
 
     #[tool(description = "Every configuration entry, ordered by key (GET /config)")]
     async fn get_config(&self) -> Result<CallToolResult, ErrorData> {
-        let entries = self.state.config.get_all().await.map_err(tool_error)?;
+        let entries = self
+            .state
+            .config
+            .get_all()
+            .await
+            .map_err(|e| tool_error(&e))?;
         rest_body(&entries)
     }
 
@@ -97,9 +102,9 @@ impl McpHandler {
     ) -> Result<CallToolResult, ErrorData> {
         match self.state.cache.get(&args.key).await {
             Ok(Some(entry)) => rest_body(&entry),
-            Ok(None) => not_found(AppError::NotFound(format!("Key '{}'", args.key))),
-            Err(err @ AppError::NotFound(_)) => not_found(err),
-            Err(err) => Err(tool_error(err)),
+            Ok(None) => not_found(&AppError::NotFound(format!("Key '{}'", args.key))),
+            Err(err @ AppError::NotFound(_)) => not_found(&err),
+            Err(err) => Err(tool_error(&err)),
         }
     }
 
@@ -113,7 +118,7 @@ impl McpHandler {
             .data
             .get_data(args.get()?)
             .await
-            .map_err(tool_error)?;
+            .map_err(|e| tool_error(&e))?;
         rest_body(&rows)
     }
 
@@ -129,7 +134,7 @@ impl McpHandler {
             .ingest
             .get_data(args.get()?)
             .await
-            .map_err(tool_error)?;
+            .map_err(|e| tool_error(&e))?;
         rest_body(&rows)
     }
 }

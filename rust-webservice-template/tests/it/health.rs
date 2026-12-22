@@ -80,7 +80,7 @@ async fn readiness_is_503_when_a_probe_fails_and_never_leaks_detail() {
     )
     .unwrap();
     let app = TestApp::serve(App {
-        router: router(state.clone()),
+        router: router(&state),
         state,
     });
 
