@@ -27,3 +27,8 @@ CVE-2026-154739 exp:2027-01-21  # libsqlite3-0 (no fix yet)
 CVE-2026-154740 exp:2027-01-21  # libsqlite3-0 (no fix yet)
 CVE-2026-16742 exp:2027-01-21  # libudev1/libsystemd0 (no fix yet)
 CVE-2026-9538 exp:2027-01-21  # perl-base (no fix yet)
+
+# python-webservice-template and rust-webservice-template images: glibc (libc6, libc-bin 2.41-12+deb13u6)
+# with no released fix (first seen 2026-12-22, risk accepted for 30 days; advisory not analysed).
+# Drop the entry as soon as Debian ships a fix.
+CVE-2026-146838 exp:2027-01-21  # glibc (no fix yet)
