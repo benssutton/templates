@@ -9,7 +9,7 @@ name: rust-template
 #   INGEST_TRANSPORT=noop docker compose up -d --no-deps app
 services:
   db:
-    image: pgvector/pgvector:0.8.7-pg18
+    image: pgvector/pgvector:1.0.0-pg18
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-appuser}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
@@ -21,7 +21,7 @@ services:
       retries: 10
 
   clickhouse:
-    image: clickhouse/clickhouse-server:26.10.12.13
+    image: clickhouse/clickhouse-server:26.11.20.21
     environment:
       # A password lets the `default` user log in over the network.
       CLICKHOUSE_PASSWORD: clickhouse
@@ -50,7 +50,7 @@ services:
 
   # Default-dev credentials only: change for anything beyond a local stack.
   solace:
-    image: solace/solace-pubsub-standard:10.26.10
+    image: solace/solace-pubsub-standard:10.26.12.15409
     environment:
       username_admin_globalaccesslevel: admin
       username_admin_password: admin
@@ -75,7 +75,7 @@ services:
   # publisher's batches) before the app binds it. The broker image has curl
   # and sh, so no extra image is pulled.
   solace-init:
-    image: solace/solace-pubsub-standard:10.26.10
+    image: solace/solace-pubsub-standard:10.26.12.15409
     entrypoint: ["/bin/sh", "/solace-init.sh"]
     volumes:
       - ./scripts/solace-init.sh:/solace-init.sh:ro
