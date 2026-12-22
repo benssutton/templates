@@ -22,7 +22,7 @@ services:
       retries: 10
 
   clickhouse:
-    image: clickhouse/clickhouse-server:26.11.20.21
+    image: clickhouse/clickhouse-server:26.11.21.36
     ports:
       - "8123:8123"
     environment:
