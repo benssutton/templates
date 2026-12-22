@@ -18,10 +18,17 @@ USER 10001
 ENV JAVA_TOOL_OPTIONS="--add-opens=java.base/java.nio=ALL-UNNAMED --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow"
 CMD ["sh", "-c", "exec java -cp target/classes:target/test-classes:$(cat target/classpath.txt) com.example.template.publisher.ExampleSolacePublisher"]
 
-FROM eclipse-temurin:25.0.5.1_2-jre@sha256:4ed132f6832e9804b123e89a849a7b4502756ae64a4ee08ebab939d9d5d0a9fa
+FROM eclipse-temurin:25.0.5.1_2-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 WORKDIR /app
 # curl backs the HEALTHCHECK; it is not in the base JRE image.
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+# The base digest still ships glibc (CVE-2026-136270) and shadow (CVE-2026-150246) packages
+# with fixed updates; drop the pins once it includes them. pebble is unused here and carries
+# Go stdlib CVEs, so it is removed.
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        libc-bin=2.43-2ubuntu2.8 libc6=2.43-2ubuntu2.8 \
+        login.defs=1:4.17.4-2ubuntu3.2 passwd=1:4.17.4-2ubuntu3.2 \
+    && rm -rf /var/lib/apt/lists/* /usr/bin/pebble
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 # target/app.jar is the runnable fat jar (finalName=app); original-app.jar is the thin jar.
 COPY --from=build /build/target/app.jar app.jar
