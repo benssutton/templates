@@ -132,6 +132,9 @@ time, deletes are never stored, and reads never deduplicate. Readers never lock:
 read an immutable snapshot built from the last write. The merge key is `id` only
 (`LSM_KEY_COLUMNS`).
 
+Parts are held as arrays of Java row objects, not Arrow buffers: the incoming Arrow data is
+decoded and copied, and there is no columnar view for a query engine to read.
+
 `lsm-max-rows` (`LSM_MAX_ROWS`) caps the rows held, dead rows still inside parts
 included. A message whose rows would exceed it is refused whole and the store freezes:
 that message and every later one get 507 over HTTP and are REJECTED on the stream, each

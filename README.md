@@ -89,11 +89,12 @@ tower-http layer stack, with sqlx migrations, OpenAPI generated from the routes
 kernels (with a criterion benchmark), and Solace is consumed over AMQP 1.0 behind
 the `solace` Cargo feature.
 
-Only the Rust service implements the "Stream store (LSM)" decision so far: layered,
+All three services implement the "Stream store (LSM)" decision: layered,
 supersede on write, and frozen once `LSM_MAX_ROWS` is reached, admitting each
-message whole. The Python and Java services still use their earlier stores
-(a memtable with sorted runs and full compaction; Java evicts the oldest rows at
-its row cap) until they are ported.
+message whole. The Java store differs in how it holds a part: an array of Java row
+objects rather than an Arrow `RecordBatch`, so query engines cannot read it
+zero-copy (there is no `_live` view), and `id` is the only merge key. Closing that
+gap is planned separately.
 
 All three share the HTTP contract above, migrate their own Postgres and ClickHouse
 schemas at startup, log JSON with a configurable level, and export OpenTelemetry
@@ -124,31 +125,29 @@ Step sets: **fast** (format + lint, seconds) < **check** (+ tests/coverage) < **
 
 **Suppressions** (`.trivyignore`, `osv-scanner.toml`, `.gitleaks.toml`, `sonar/false-positives.md`) must carry a justification for every entry.
 
-## Former GitLab CI jobs
+## Load and stress tests
 
-The per-service `.gitlab-ci.yml` files were retired; their jobs map as follows.
-
-| GitLab job | Now |
-|---|---|
-| Python `pytest` | `run_CICD.py python test` |
-| Java `build-test` | `run_CICD.py java check` / `ci` |
-| `k6-smoke` | `k6-smoke` step (part of `ci`) |
-| `k6-load` | local only: `run_CICD.py <svc> k6-load` |
-| `k6-stress` | no pipeline step; run locally with the service's `docker compose up -d --wait`, then `tests/performance/stress.js` via the k6 image (`-e BASE_URL=... -e TARGET_RPS=50`) |
+`k6-smoke` is part of `ci`. `k6-load` runs locally only: `run_CICD.py <service> k6-load`.
+Stress has no pipeline step: start the service with `docker compose up -d --wait`, then run
+`tests/performance/stress.js` with the k6 image (`-e BASE_URL=... -e TARGET_RPS=50`).
 
 ## Known limitations
 
-**Baselined findings.** The first scan's findings are suppressed with time-boxed entries: `.trivyignore` (`exp:`), `osv-scanner.toml` (`ignoreUntil`). Most expire on **2026-12-14**, after which the pipeline fails until the follow-up dependency/base-image bump PR lands: jackson, netty, guava, postgresql, micrometer, httpcore5, black, cryptography, Debian base-image CVEs and astral-tokio-tar. (The `# nosemgrep` missing-user baselines are gone: every service image now runs as uid 10001.) The not-compiled rmcp advisories and the filelock false positives (`osv-scanner.toml`) expire on **2027-02-14** instead. The Rust crates.io entries were re-triaged when Rust was promoted; each names the crate that pulls it in.
+**Suppressed findings.** Each entry in `.trivyignore` (`exp:`) and `osv-scanner.toml`
+(`ignoreUntil`) expires, and the pipeline fails again if the finding is still there. The
+Python image's Debian CVEs with no released fix expire on **2027-01-21**; the other entries
+carry their own dates.
 
 **Scanner coverage.**
 
 | Scanner | Limit |
 |---|---|
 | OSV | Maven is scanned via a CycloneDX SBOM generated in Docker |
-| Dependabot | for the Python service it bumps `requirements.in` and recompiles the `requirements.txt` lock (pip-compile); check the result targets Linux / Python 3.15 |
+| Dependabot | for the Python service it bumps `requirements.in` and recompiles the `requirements.txt` lock (pip-compile); check the result targets Linux / Python 3.15. It never edits images named in test code: `tests/cicd/test_image_pins.py` fails when those differ from Compose, so bump them in the same change |
 | Trivy | cannot see BOM-managed Maven versions |
 | gitleaks / semgrep | need the repo's `.git` directory: in a git worktree (`.git` is a file) they fail fast, so run `security` from the main checkout or a clone |
 
-**Local SonarQube** shares its Docker Compose project name (`sonar`) and volumes with turbo-parakeet's `sonar/compose.yml`: one local SonarQube serves both repos. See sonar/README.md for token setup.
-
-**Not verifiable until the first GitHub run:** CodeQL for Rust, `upload-sarif` (needs code scanning enabled on the repo), and the Docker steps on ubuntu runners. Manual step: require `Pipeline Status` in branch protection.
+**Local SonarQube** runs under the Docker Compose project name `sonar` (from the `sonar/`
+folder), so another checkout using that project name shares the same server, data volumes
+and token. That is intended: one local SonarQube can serve several repos, with one Sonar
+project per service. See sonar/README.md for setup.
