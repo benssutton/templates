@@ -53,17 +53,15 @@ largest share is where Layer 2 should look.
 
 ## Layer 2: what kind (perf + flamegraph)
 
-> **Currently broken.** `run_perf.sh` installs and runs perf with `sh` and `apt-get`
-> inside the app container, but the runtime image is distroless and has neither. The
-> steps below describe what the script is meant to do once fixed.
-
 `cargo flamegraph` is a wrapper around `perf record` → `perf script` →
 inferno. The runtime image has no cargo, so `run_perf.sh` runs perf inside
 the app container and inferno on the host. The profiling overlay:
 - adds `SYS_PTRACE`, plus `SYS_ADMIN` and `seccomp:unconfined`, which
   `perf_event_open` needs;
-- rebuilds the app with frame pointers (`RUSTFLAGS=-C force-frame-pointers=yes`),
-  so stacks are complete.
+- rebuilds the app from the Dockerfile's `profiling` stage: Debian with `perf`
+  in place of the distroless image, with frame pointers
+  (`RUSTFLAGS=-C force-frame-pointers=yes`) and symbols kept, so stacks are
+  complete and named.
 
 One-time host setup:
 ```bash
@@ -89,13 +87,24 @@ tests/performance/profile/run_perf.sh 60
 ```
 
 `run_perf.sh` is a bash script: on Windows, run it from Git Bash or WSL.
-It installs `linux-perf` into the running container the first time, which is
-ephemeral: re-run the script after a restart.
+It needs the profiling image and says so if the app container has no `perf`.
+
+`up --build` compiles two release builds at once (the app and the demo
+publisher). On a Docker VM of about 8 GB that crashed the builder; if it does,
+build them one at a time first:
+```bash
+docker compose -f docker-compose.yml -f docker-compose.profiling.yml build app
+docker compose -f docker-compose.yml -f docker-compose.profiling.yml build solace-publisher dev-certs
+```
 
 Artifacts land in `tests/performance/profile/artifacts/` (gitignored):
 - `flame_cpu.svg`: the on-CPU flamegraph, showing where compute time goes;
 - `perf-stat.txt`: `task-clock` and `CPUs utilized` over the window;
 - `perf.folded`: collapsed stacks. Compare two runs with `inferno-diff-folded`.
+
+Kernel frames stay unresolved (perf warns about `kptr_restrict`), and samples
+inside glibc end at `[libc.so.6]` or `[unknown]`, because it is built without
+frame pointers.
 
 On Git Bash, `docker run ... /scripts/<file>.js` needs `MSYS_NO_PATHCONV=1`
 in front of it. Without it, Git Bash rewrites `/scripts/...` into a Windows

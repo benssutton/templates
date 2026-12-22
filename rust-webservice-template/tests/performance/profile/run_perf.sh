@@ -2,7 +2,8 @@
 # Layer 2 (PERF_PROFILING_RUNBOOK.md): sample the running app with Linux perf
 # and render an on-CPU flamegraph with inferno. This is the perf -> inferno
 # pipeline `cargo flamegraph` runs, split between the container (perf) and the
-# host (inferno), because the runtime image has no cargo. Run a k6 profile
+# host (inferno). perf comes with the app image the profiling overlay builds (the
+# Dockerfile's `profiling` stage). Run a k6 profile
 # concurrently so the samples land under load.
 #
 # Usage: tests/performance/profile/run_perf.sh [DURATION_SECONDS]   (default 30)
@@ -37,13 +38,13 @@ fi
 # /tmp/perf.data into Windows paths. Harmless on Linux/WSL. The `docker cp`
 # line is left without it so its host-side destination is still converted.
 
-# perf is installed as root into the running container. The install is
-# ephemeral: re-run this script after a `docker compose restart`. Debian
-# trixie's linux-perf ships /usr/bin/perf; its userspace works on newer kernels.
-MSYS_NO_PATHCONV=1 docker exec -u 0 "$APP_CID" sh -c '
-  command -v perf >/dev/null || {
-    apt-get update -qq &&
-    apt-get install -y -qq --no-install-recommends linux-perf >/dev/null; }'
+# The normal image is distroless, with no perf and no symbols. c++filt decodes Rust's
+# mangled names (which this perf does not) and sed drops the crate hashes it adds.
+if ! MSYS_NO_PATHCONV=1 docker exec "$APP_CID" perf --version >/dev/null 2>&1; then
+  echo "this app container has no perf. Rebuild it with the profiling overlay:" >&2
+  echo "  docker compose -f docker-compose.yml -f docker-compose.profiling.yml up -d --build --wait" >&2
+  exit 1
+fi
 
 # The app is PID 1 (exec-form CMD); scan /proc anyway (no procps in the image).
 APP_PID="$(MSYS_NO_PATHCONV=1 docker exec "$APP_CID" sh -c '
@@ -67,7 +68,7 @@ MSYS_NO_PATHCONV=1 docker exec -u 0 "$APP_CID" \
 MSYS_NO_PATHCONV=1 docker exec -u 0 "$APP_CID" \
   perf record -F 99 --call-graph fp -p "$APP_PID" -o /tmp/perf.data -- sleep "$DURATION"
 MSYS_NO_PATHCONV=1 docker exec -u 0 "$APP_CID" \
-  sh -c 'perf script -i /tmp/perf.data > /tmp/perf.script 2>/dev/null'
+  sh -c 'perf script -i /tmp/perf.data 2>/dev/null | c++filt | sed -E "s/\[[0-9a-f]{16}\]//g" > /tmp/perf.script'
 docker cp "$APP_CID:/tmp/perf.script" "$OUT_DIR/perf.script"
 inferno-collapse-perf "$OUT_DIR/perf.script" > "$OUT_DIR/perf.folded"
 inferno-flamegraph --title "rust-template on-CPU, ${DURATION}s" \

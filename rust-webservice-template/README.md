@@ -255,4 +255,4 @@ it). It is for development only: CN `localhost`, SANs `localhost`, `app` and
 
 ## Performance profiling
 See [PERF_PROFILING_RUNBOOK.md](PERF_PROFILING_RUNBOOK.md): Layer 1 (k6 +
-Server-Timing) and Layer 2 (perf + flamegraph; its script does not currently work).
+Server-Timing) and Layer 2 (perf + flamegraph).

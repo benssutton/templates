@@ -242,8 +242,7 @@ pytest tests/ -v --cov --cov-report=html   # coverage gate in pyproject.toml
   the `Server-Timing` header parsed by `profile_reads.js` / `profile_ingest.js`,
   and py-spy flamegraphs on demand
   ([profile/run_pyspy.sh](tests/performance/profile/run_pyspy.sh) +
-  [docker-compose.profiling.yml](docker-compose.profiling.yml); the script does not
-  currently work, see the runbook).
+  [docker-compose.profiling.yml](docker-compose.profiling.yml)).
 
 ---
 

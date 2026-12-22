@@ -3,6 +3,7 @@
 # distroless (glibc, CA certificates, no shell, no package manager). The
 # container healthcheck is the binary itself (`rust-template healthcheck`).
 # No TLS key is baked in: compose mounts one (see the `dev-certs` service).
+# The `profiling` stage is used only by docker-compose.profiling.yml.
 
 FROM rust:1.99-trixie AS chef
 RUN cargo install cargo-chef --locked --version 0.1.78
@@ -29,6 +30,10 @@ FROM chef AS builder
 # so the dependency layer is built with the same flags.
 ARG RUSTFLAGS=""
 ENV RUSTFLAGS=${RUSTFLAGS}
+# Profiling builds keep symbols so perf can name functions; the default matches
+# [profile.release] in Cargo.toml.
+ARG CARGO_PROFILE_RELEASE_STRIP="symbols"
+ENV CARGO_PROFILE_RELEASE_STRIP=${CARGO_PROFILE_RELEASE_STRIP}
 # The image carries the Solace transport and the demo publisher, so one
 # image serves every compose service; INGEST_TRANSPORT still defaults to noop.
 ARG CARGO_FEATURES="solace"
@@ -36,6 +41,21 @@ COPY --from=planner /build/recipe.json recipe.json
 RUN cargo chef cook --release --locked --features "${CARGO_FEATURES}" --recipe-path recipe.json
 COPY . .
 RUN cargo build --release --locked --features "${CARGO_FEATURES}" --bins
+
+# The same binary on Debian with perf, and c++filt (binutils) to demangle its symbols.
+# Not the last stage, so a plain build never
+# produces it.
+FROM debian:trixie-slim AS profiling
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends binutils ca-certificates linux-perf \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=builder /build/target/release/rust-template /app/rust-template
+USER 10001:10001
+EXPOSE 8443
+HEALTHCHECK --interval=5s --timeout=5s --retries=12 --start-period=10s \
+  CMD ["/app/rust-template", "healthcheck"]
+CMD ["/app/rust-template"]
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime
 WORKDIR /app

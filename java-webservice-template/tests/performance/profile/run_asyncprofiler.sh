@@ -19,23 +19,27 @@ if [ -z "$APP_CID" ]; then
   exit 1
 fi
 
-# Install async-profiler into the container (ephemeral).
-MSYS_NO_PATHCONV=1 docker exec "$APP_CID" sh -c '
-  test -d /opt/async-profiler || (
-    apt-get update -qq && apt-get install -y -qq curl >/dev/null &&
-    curl -sL https://github.com/async-profiler/async-profiler/releases/latest/download/async-profiler-linux-x64.tar.gz | tar xz -C /opt &&
-    mv /opt/async-profiler-* /opt/async-profiler )'
+# Install async-profiler into the container (ephemeral), as root: the app user cannot
+# write to /opt. Pinned and checksummed, since it is attached to the running JVM.
+AP_VERSION=4.6
+AP_SHA256=1e79ed54d8952889a2e74f993d22ee925e3322460d4f37a2ed95bfb88585da36
+AP_NAME="async-profiler-$AP_VERSION-linux-x64"
+MSYS_NO_PATHCONV=1 docker exec -u 0 "$APP_CID" sh -c "
+  test -x /opt/async-profiler/bin/asprof || {
+    curl -fsSL -o /tmp/ap.tar.gz https://github.com/async-profiler/async-profiler/releases/download/v$AP_VERSION/$AP_NAME.tar.gz &&
+    echo '$AP_SHA256  /tmp/ap.tar.gz' | sha256sum -c - >/dev/null &&
+    tar xzf /tmp/ap.tar.gz -C /opt && mv /opt/$AP_NAME /opt/async-profiler; }"
 
 APP_PID="$(MSYS_NO_PATHCONV=1 docker exec "$APP_CID" sh -c "pgrep -f app.jar | head -1")"
 echo "Profiling app pid=$APP_PID for ${DURATION}s..."
 
 # (1) Wall-clock flamegraph (overall time incl. parked threads).
-MSYS_NO_PATHCONV=1 docker exec "$APP_CID" /opt/async-profiler/bin/asprof \
+MSYS_NO_PATHCONV=1 docker exec -u 0 "$APP_CID" /opt/async-profiler/bin/asprof \
   -e wall -d "$DURATION" -f /tmp/flame_wall.html "$APP_PID"
 docker cp "$APP_CID:/tmp/flame_wall.html" "$OUT_DIR/flame_wall.html"
 
 # (2) CPU flamegraph (on-CPU only). Sparse here => I/O-bound (see the decision rule).
-MSYS_NO_PATHCONV=1 docker exec "$APP_CID" /opt/async-profiler/bin/asprof \
+MSYS_NO_PATHCONV=1 docker exec -u 0 "$APP_CID" /opt/async-profiler/bin/asprof \
   -e cpu -d "$DURATION" -f /tmp/flame_cpu.html "$APP_PID"
 docker cp "$APP_CID:/tmp/flame_cpu.html" "$OUT_DIR/flame_cpu.html"
 

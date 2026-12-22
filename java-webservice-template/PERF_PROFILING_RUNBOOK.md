@@ -26,10 +26,8 @@ docker run --rm --network java-template_default -e BASE_URL=https://app:8443 -e 
 
 ## Layer 2 — What kind (async-profiler)
 
-> **Currently broken.** `run_asyncprofiler.sh` cannot install async-profiler: it runs
-> `apt-get` and writes to `/opt` as the container's non-root user, and its download URL
-> returns 404 (release file names carry the version). The steps below describe what the
-> script is meant to do once fixed.
+The script runs async-profiler as root inside the container, downloading a pinned,
+checksummed release on first use (the container needs internet access).
 
 Requires the profiling overlay (adds `SYS_ADMIN`). Drive load in one shell and
 sample in another so samples land under load.

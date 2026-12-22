@@ -47,10 +47,6 @@ residual) with the largest share is the area to inspect with Layer 2.
 
 ## Layer 2 — What kind (py-spy)
 
-> **Currently broken.** `run_pyspy.sh` fails at `pip install py-spy` with
-> `Permission denied: '/home/app'`: the container user has no home directory. The steps
-> below describe what the script is meant to do once fixed.
-
 Requires the profiling stack (adds `SYS_PTRACE`). Bring it up, then run a k6
 profile under load in one shell and the profiler in another so samples land
 while the app is busy. `run_pyspy.sh` runs two sequential py-spy passes

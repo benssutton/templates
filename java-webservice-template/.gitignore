@@ -13,3 +13,6 @@ out/
 .settings
 .classpath
 .factorypath
+
+# Performance profiling artifacts: generated locally by run_asyncprofiler.sh, never committed
+tests/performance/profile/artifacts/

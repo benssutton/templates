@@ -27,8 +27,9 @@ fi
 
 # py-spy ships manylinux wheels, so pip install needs no compiler. This install is
 # ephemeral (lost on container restart) — re-run this whole script, not just py-spy,
-# after a `docker compose restart`.
-docker exec "$APP_CID" pip install --quiet py-spy
+# after a `docker compose restart`. py-spy runs as root (-u 0): the app user can
+# neither install packages nor use the SYS_PTRACE capability.
+docker exec -u 0 "$APP_CID" pip install --quiet --root-user-action=ignore py-spy
 
 # python:3.15-slim has no procps (pgrep absent). Fall back to a /proc scan which
 # works in any Linux container without extra packages.
@@ -52,7 +53,7 @@ echo "Profiling app pid=$APP_PID for ${DURATION}s..."
 
 # (1) Full flamegraph including threads parked in I/O (--idle): shows where wall
 #     time goes overall.
-MSYS_NO_PATHCONV=1 docker exec "$APP_CID" py-spy record --pid "$APP_PID" --duration "$DURATION" \
+MSYS_NO_PATHCONV=1 docker exec -u 0 "$APP_CID" py-spy record --pid "$APP_PID" --duration "$DURATION" \
   --idle --format flamegraph --output /tmp/flame_all.svg
 docker cp "$APP_CID:/tmp/flame_all.svg" "$OUT_DIR/flame_all.svg"
 
@@ -63,7 +64,7 @@ docker cp "$APP_CID:/tmp/flame_all.svg" "$OUT_DIR/flame_all.svg"
 #     counts found". That is a *result*, not a failure — an empty GIL flamegraph
 #     is itself the I/O-bound signal — so we keep going (the `if` also shields it
 #     from `set -e`) and still capture the thread dump below.
-if MSYS_NO_PATHCONV=1 docker exec "$APP_CID" py-spy record --pid "$APP_PID" --duration "$DURATION" \
+if MSYS_NO_PATHCONV=1 docker exec -u 0 "$APP_CID" py-spy record --pid "$APP_PID" --duration "$DURATION" \
     --gil --format flamegraph --output /tmp/flame_gil.svg; then
   docker cp "$APP_CID:/tmp/flame_gil.svg" "$OUT_DIR/flame_gil.svg"
 else
@@ -74,7 +75,7 @@ fi
 
 # (3) One-shot thread dump: shows what each thread is doing right now (e.g.
 #     socket recv vs Python CPU frame).
-docker exec "$APP_CID" py-spy dump --pid "$APP_PID" > "$OUT_DIR/pyspy-dump.txt" || true
+docker exec -u 0 "$APP_CID" py-spy dump --pid "$APP_PID" > "$OUT_DIR/pyspy-dump.txt" || true
 
 echo "Artifacts written to $OUT_DIR:"
 echo "  flame_all.svg   — overall wall-time flamegraph"
