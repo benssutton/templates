@@ -138,7 +138,8 @@ Behaviour is configured through the `Settings` passed to `create_app`: no
 monkeypatching, no dependency overrides. `test_client` is the shared noop app;
 streaming tests use the session broker plus `solace_names` (unique topic and
 queue per test) and `solace_settings`. Outages are simulated with dedicated
-containers (stop / `docker pause`). Tests run sequentially in one event loop.
+containers (stop / `docker pause`). Within a worker, tests run sequentially in one
+event loop.
 
 ## Recipes
 

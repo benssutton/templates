@@ -39,7 +39,7 @@ Pinned by the integration tests here and the shared k6 contract (`tests/performa
 | Rule | Where |
 |---|---|
 | snake_case JSON; root field `"MCP"` | [src/schemas/](src/schemas/) |
-| every error is `application/json` `{"detail": ...}`: 400 unreadable body, 401, 404, 405, 413, 422 invalid, 500, 503 | [src/error.rs](src/error.rs), [src/extract.rs](src/extract.rs), [src/core/json_errors.rs](src/core/json_errors.rs) |
+| every error is `application/json` `{"detail": ...}`: 400 unreadable body, 401, 403, 404, 405, 406, 413, 415, 422 invalid, 500, 503, 507 store full | [src/error.rs](src/error.rs), [src/extract.rs](src/extract.rs), [src/core/json_errors.rs](src/core/json_errors.rs) |
 | a store outage on a request path is 503 `{"detail": "Service Unavailable"}` within a bounded time | `From<sqlx/redis/clickhouse error> for AppError`; store timeouts in settings |
 | `GET /data` ordered by `id` | [src/services/data.rs](src/services/data.rs) |
 | `POST /data/ingest`: every batch validated before any is written; a decoded batch over the limit is 413 | [src/services/stream_ingest.rs](src/services/stream_ingest.rs) |
@@ -255,4 +255,4 @@ it). It is for development only: CN `localhost`, SANs `localhost`, `app` and
 
 ## Performance profiling
 See [PERF_PROFILING_RUNBOOK.md](PERF_PROFILING_RUNBOOK.md): Layer 1 (k6 +
-Server-Timing) and Layer 2 (perf + flamegraph).
+Server-Timing) and Layer 2 (perf + flamegraph; its script does not currently work).

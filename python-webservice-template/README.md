@@ -54,8 +54,8 @@ is what lets the whole test suite run in one pytest session.
 Pinned by tests here and by the shared k6 contract (`tests/performance/contract.js`):
 
 - JSON field names are snake_case (`ttl_seconds`, `latency_ms`).
-- Every error is `application/json` `{"detail": <string or list>}`: 400, 401, 404,
-  405, 406, 413, 415, 422, 500, 503, including `/mcp` Host/Origin rejections
+- Every error is `application/json` `{"detail": <string or list>}`: 400, 401, 403, 404,
+  405, 406, 413, 415, 422, 500, 503, 507, including `/mcp` Host/Origin rejections
   ([core/errors.py](core/errors.py)). Internal error text is logged, not returned.
 - A store outage on a request path answers 503 `{"detail": "Service Unavailable"}`
   within the client timeouts.
@@ -242,7 +242,8 @@ pytest tests/ -v --cov --cov-report=html   # coverage gate in pyproject.toml
   the `Server-Timing` header parsed by `profile_reads.js` / `profile_ingest.js`,
   and py-spy flamegraphs on demand
   ([profile/run_pyspy.sh](tests/performance/profile/run_pyspy.sh) +
-  [docker-compose.profiling.yml](docker-compose.profiling.yml)).
+  [docker-compose.profiling.yml](docker-compose.profiling.yml); the script does not
+  currently work, see the runbook).
 
 ---
 

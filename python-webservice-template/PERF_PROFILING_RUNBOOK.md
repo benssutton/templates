@@ -40,12 +40,16 @@ to the host, mount the scripts dir into the run by adding
 ### Read the output
 
 Each endpoint prints a table ranked by mean time, and `attribution.json` is
-written for the pipeline. `share` is the mean fraction of total request time;
+written alongside. `share` is the mean fraction of total request time;
 `app_residual` is everything not inside an instrumented boundary
 (framework, serialization, event-loop scheduling). The boundary (or the
 residual) with the largest share is the area to inspect with Layer 2.
 
 ## Layer 2 — What kind (py-spy)
+
+> **Currently broken.** `run_pyspy.sh` fails at `pip install py-spy` with
+> `Permission denied: '/home/app'`: the container user has no home directory. The steps
+> below describe what the script is meant to do once fixed.
 
 Requires the profiling stack (adds `SYS_PTRACE`). Bring it up, then run a k6
 profile under load in one shell and the profiler in another so samples land

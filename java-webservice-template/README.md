@@ -7,7 +7,7 @@ JSON, `{"detail"}` errors, status codes, env vars) is fixed and pinned by contra
 tests; inside, it is idiomatic Micronaut.
 
 ## Stack
-- **Micronaut 5** (platform 5.2.7) on **Java 25**, Maven, Netty, virtual threads
+- **Micronaut 5** (platform 5.2.8) on **Java 25**, Maven, Netty, virtual threads
   (`@ExecuteOn(TaskExecutors.BLOCKING)`)
 - **Micronaut Data JDBC** + HikariCP + **Flyway** (Postgres, pgvector image),
   **clickhouse-jdbc** with app-applied versioned migrations, **Jedis** + RedisJSON
@@ -33,7 +33,7 @@ tests; inside, it is idiomatic Micronaut.
 | `GET /cache/{key}`, `POST /cache` | RedisJSON values with optional `ttl_seconds` (POST 201, GET 404 when absent) |
 | `GET /data?limit=1..100` | ClickHouse rows ordered by `id` |
 | `GET /data/cache?limit=1..100` | merged LSM view (newest version per key wins, deletes removed), ordered by `id`, rows `{id, name, value}` |
-| `POST /data/ingest` | Arrow IPC stream (`application/octet-stream`), 202; 507 when the stream store is full |
+| `POST /data/ingest` | Arrow IPC stream (`application/vnd.apache.arrow.stream` or `application/octet-stream`), 202; 507 when the stream store is full |
 | `GET /health/live`, `/health/ready`, `/health/status` | liveness, readiness (503 when not ready), detailed status |
 | `GET /metrics` | Prometheus text |
 | `/mcp` | MCP tools mirroring the read endpoints |
@@ -43,7 +43,7 @@ tests; inside, it is idiomatic Micronaut.
 401 (auth on), 403 (`/mcp` Host/Origin rejected), 404, 405, 406 (strict compression),
 413 (body or batch too large), 415, 422 (validation and conversion errors, invalid
 Arrow batch), 500 (no internals), 503 (a store is down or timing out; detail
-`Service Unavailable`). One `ErrorResponseProcessor`
+`Service Unavailable`), 507 (stream store full). One `ErrorResponseProcessor`
 (`controller/ErrorDetailResponseProcessor`) renders every error; exception handlers
 only pick the status.
 406 `{"detail": "Accept-Encoding must allow zstd"}` in strict mode; 415 with
@@ -140,7 +140,8 @@ included. A message whose rows would exceed it is refused whole and the store fr
 that message and every later one get 507 over HTTP and are REJECTED on the stream, each
 logged once at ERROR as `FATAL:` (key-values `fatal=true`, `held`, `max_rows`, ...),
 while reads keep serving and readiness stays up, unless `INGEST_STALE_FAILS_READINESS`
-is on: a refused message does not count as a batch, so a full store goes stale.
+is on and `INGEST_STALENESS_THRESHOLD_SECONDS` is above 0: a refused message does not
+count as a batch, so a full store goes stale.
 `/health/status` shows
 `ingest.store.full`, and `/metrics` shows `lsm_full` and `lsm_refused_batches_total`.
 Only a restart (or a refresh from a persistent store) unfreezes it. Size L, P and the
@@ -160,7 +161,7 @@ once after the write:
 | Over `max-batch-bytes` (checked before decoding), not Arrow IPC, or invalid | REJECTED: never redelivered |
 | Store full (`lsm-max-rows` reached; refused whole) | REJECTED: never redelivered; logged FATAL |
 
-Outcomes are counted in `ingest_outcomes_total{outcome=accepted|failed|rejected}`, which also counts HTTP `POST /data/ingest` requests (accepted, or rejected on a 4xx decode error or a 507 full store). `ingest_connection_state{transport,state}` is 1 for the transport's current state (`connected`, `reconnecting`, `down`). Auto-created queues have
+Outcomes are counted in `ingest_outcomes_total{outcome=accepted|failed|rejected}`, which also counts HTTP `POST /data/ingest` requests (accepted; rejected on a 413 or 422 batch refusal or a 507 full store; failed when the write throws; an unreadable 400 body is not counted). `ingest_connection_state{transport,state}` is 1 for the transport's current state (`connected`, `reconnecting`, `down`). Auto-created queues have
 unlimited redelivery and no dead-message queue; production queues should set both.
 
 The consumer connects lazily inside the ingest loop, so the app comes up live with

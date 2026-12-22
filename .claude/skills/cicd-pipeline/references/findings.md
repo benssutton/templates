@@ -41,7 +41,7 @@ Suppress at the **source** (so local runs and the next CI upload stop reporting 
 
 | Tool | Where | Format |
 |---|---|---|
-| Trivy | `.trivyignore` | `CVE-2026-1234   # not reachable: <why>; review 2027-02` (also misconfig IDs like `AVD-DS-0002`) |
+| Trivy | `.trivyignore` | `CVE-2026-1234 exp:2027-02-28 # not reachable: <why>` (also misconfig IDs like `AVD-DS-0002`) |
 | OSV-Scanner | `osv-scanner.toml` | `[[IgnoredVulns]]` with `id = "GHSA-…"`, `ignoreUntil = 2027-02-28`, `reason = "…"` |
 | Gitleaks | `.gitleaks.toml` `[allowlist]` (paths/regexes), or an inline `gitleaks:allow` comment on the line | add a `description` / comment saying why |
 | Semgrep | inline `# nosemgrep: <rule-id>` (or `// nosemgrep: …`) on the flagged line, with a reason comment beside it | prefer the specific rule id over a bare `nosemgrep` |
@@ -49,7 +49,7 @@ Suppress at the **source** (so local runs and the next CI upload stop reporting 
 
 Use 3 months as the default review horizon, so suppressions get revisited instead of rotting.
 
-Inline Semgrep suppressions (`nosemgrep`) don't reach GitHub. CI's SARIF upload still contains the suppressed results, so code scanning keeps opening alerts for findings already baselined locally. Dismiss those alerts on GitHub, with the same justification, whenever a push or PR is in scope. A suppressed-but-open alert isn't a new finding, so don't re-triage it.
+Inline Semgrep suppressions (`nosemgrep`) are removed from the SARIF before CI uploads it (`cicd/steps/security.py`), so GitHub opens no alert for them. An alert already open for a finding you have since suppressed isn't a new finding: dismiss it with the same justification when a push or PR is in scope.
 
 ### GitHub dismissal (`gh api`, repo = `owner/name`)
 

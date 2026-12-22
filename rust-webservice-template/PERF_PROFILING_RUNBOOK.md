@@ -22,7 +22,7 @@ Boundaries: `clickhouse.count`, `clickhouse.select` (GET /data); `lsm.query`
 
 k6 runs from the `perf-scripts` image (the same image as CI; no local k6
 install). The app serves HTTPS with a self-signed certificate and the image
-sets `K6_INSECURE_SKIP_TLS_VERIFY`, so `BASE_URL=https://app` works on the
+sets `K6_INSECURE_SKIP_TLS_VERIFY`, so `BASE_URL=https://app:8443` works on the
 compose network. The scripts are shared byte for byte across the repo
 (`tests/cicd/test_perf_scripts.py`).
 
@@ -32,12 +32,12 @@ docker build -t perf-scripts ./tests/performance
 
 # Reads (ClickHouse + LSM cache):
 docker compose up -d --build --wait
-docker run --rm --network rust-template_default -e BASE_URL=https://app -e VUS=10 -e DURATION=60s perf-scripts run /scripts/profile_reads.js
+docker run --rm --network rust-template_default -e BASE_URL=https://app:8443 -e VUS=10 -e DURATION=60s perf-scripts run /scripts/profile_reads.js
 
 # Ingest (Arrow decode + LSM write). The profiling overlay sets
 # INGEST_TRANSPORT=noop, so HTTP is the sole LSM writer:
 docker compose -f docker-compose.yml -f docker-compose.profiling.yml up -d --build --wait
-docker run --rm --network rust-template_default -e BASE_URL=https://app -e VUS=4 -e DURATION=60s perf-scripts run /scripts/profile_ingest.js
+docker run --rm --network rust-template_default -e BASE_URL=https://app:8443 -e VUS=4 -e DURATION=60s perf-scripts run /scripts/profile_ingest.js
 ```
 
 The attribution table prints to the console. To also keep `attribution.json`
@@ -52,6 +52,10 @@ serialisation and tokio scheduling. The boundary (or the residual) with the
 largest share is where Layer 2 should look.
 
 ## Layer 2: what kind (perf + flamegraph)
+
+> **Currently broken.** `run_perf.sh` installs and runs perf with `sh` and `apt-get`
+> inside the app container, but the runtime image is distroless and has neither. The
+> steps below describe what the script is meant to do once fixed.
 
 `cargo flamegraph` is a wrapper around `perf record` → `perf script` →
 inferno. The runtime image has no cargo, so `run_perf.sh` runs perf inside
@@ -76,7 +80,7 @@ docker compose -f docker-compose.yml -f docker-compose.profiling.yml up -d --bui
 
 Shell 1, drive load (140 s covers two 60 s passes):
 ```bash
-docker run --rm --network rust-template_default -e BASE_URL=https://app -e VUS=10 -e DURATION=140s perf-scripts run /scripts/profile_reads.js
+docker run --rm --network rust-template_default -e BASE_URL=https://app:8443 -e VUS=10 -e DURATION=140s perf-scripts run /scripts/profile_reads.js
 ```
 
 Shell 2, sample the app while the load runs:
@@ -93,33 +97,9 @@ Artifacts land in `tests/performance/profile/artifacts/` (gitignored):
 - `perf-stat.txt`: `task-clock` and `CPUs utilized` over the window;
 - `perf.folded`: collapsed stacks. Compare two runs with `inferno-diff-folded`.
 
-### What works on Docker Desktop
-
-Checked on Docker Desktop (WSL 2, kernel `7.0.14-linuxkit`) with perf 6.12
-from Debian trixie, against a 20 s `profile_reads.js` load:
-- `perf stat` and `perf record --call-graph fp` both run in the overlay's
-  container. No fallback was needed.
-- The VM exposes no hardware PMU, so perf samples the software `task-clock`
-  event. Cycle and instruction counters are unavailable. On-CPU sampling and
-  `CPUs utilized` still work.
-- User-space stacks unwind fully through the frame-pointer build, from the
-  thread entry point (`std::sys::thread::...::thread_start`) through tokio's
-  `Harness::poll` to `rust_template::`, `axum`/`hyper`, `clickhouse` and
-  `arrow_*` frames.
-  Leaf samples inside glibc (`malloc`, `cfree`, `__madvise`) stop at
-  `[libc.so.6]` or `[unknown]`, because Debian's glibc is built without frame
-  pointers. If those towers matter, change `--call-graph fp` to
-  `--call-graph dwarf` in `run_perf.sh`. That gives larger `perf.data`.
-- Kernel frames stay unresolved. `kptr_restrict` hides `/proc/kallsyms`, and
-  perf prints a warning about it that you can ignore. Off-CPU time (waiting on
-  a socket) appears as a low `CPUs utilized` value, not as frames.
-- Sample counts come in under the nominal 99 Hz (about 230 samples for 20 s at
-  0.63 CPUs), so use 60 s windows for a readable flamegraph.
-
 On Git Bash, `docker run ... /scripts/<file>.js` needs `MSYS_NO_PATHCONV=1`
 in front of it. Without it, Git Bash rewrites `/scripts/...` into a Windows
 path and k6 fails with `moduleSpecifier ... couldn't be found`.
-`run_perf.sh` sets it itself.
 
 ## Decision rule
 

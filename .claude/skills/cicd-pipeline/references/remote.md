@@ -46,4 +46,4 @@ gh run view <id> --log-failed         # excerpts of failing steps only
 
 Match runs to the pushed commit (`headSha` = `git rev-parse HEAD`), so a run for an older commit isn't mistaken for this one. The aggregate check is `Pipeline Status`. Jobs for `wip` services may fail without blocking it. Report them, but they don't make the pipeline red.
 
-No run within about two minutes of the push usually means there are no workflows yet (`.github/workflows` absent) or the change was docs-only (`paths-ignore`). Check which, and record "remote CI not configured" or "no CI triggered (docs-only)" in the ledger.
+No run within about two minutes of the push usually means there are no workflows yet (`.github/workflows` absent): record "remote CI not configured" in the ledger. This repo's `ci.yml` has no `paths-ignore`, so a docs-only change still starts a run, with the service jobs skipped.
