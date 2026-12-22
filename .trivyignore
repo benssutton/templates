@@ -1,53 +1,6 @@
 # One CVE/misconfig ID per line, each with a justification and expiry (exp:YYYY-MM-DD).
-# BASELINE 2026-11-14: first-scan findings, suppressed until 2026-12-14; fix in follow-up PR.
-
-
-# java-webservice-template/Dockerfile and python-webservice-template/Dockerfile run as root;
-# add a non-root USER in follow-up PR (baselined 2026-11-14; review 2026-12)
-AVD-DS-0002 exp:2026-12-14
-
-# python-webservice-template (templates-python:ci): image scan findings; baselined 2026-11-14; fix in follow-up base-image/dependency bump
-CVE-2026-69247 exp:2026-12-14       # cryptography 49.0.0 (fixed 50.0.0)
-CVE-2026-76844 exp:2026-12-14       # zlib1g 1:1.3.dfsg+really1.3.1-1+b1 (fixed 1:1.3.dfsg+really1.3.1-1+deb13u1)
-CVE-2026-85091 exp:2026-12-14       # zlib1g 1:1.3.dfsg+really1.3.1-1+b1 (fixed 1:1.3.dfsg+really1.3.1-1+deb13u1)
-private-key exp:2026-12-14          # self-signed dev key minted in image at /app/certs/key.pem
-
-# java-webservice-template (templates-java:ci): image scan findings; baselined 2026-11-14; fix in follow-up base-image/dependency bump
-CVE-2026-102554 exp:2026-12-14      # com.google.guava:guava 29.0-android (fixed 33.7.2)
-CVE-2026-54399 exp:2026-12-14       # org.apache.httpcomponents.core5:httpcore5 5.2.1 (fixed 5.4.3, 5.5-beta2)
-CVE-2026-54428 exp:2026-12-14       # org.apache.httpcomponents.core5:httpcore5-h2 5.2 (fixed 5.4.3, 5.5-beta2)
-CVE-2026-54512 exp:2026-12-14       # com.fasterxml.jackson.core:jackson-databind 2.21.2 (fixed 2.18.8, 3.1.4, 2.21.4)
-CVE-2026-54513 exp:2026-12-14       # com.fasterxml.jackson.core:jackson-databind 2.21.2 (fixed 2.18.8, 2.21.4, 3.1.4)
-CVE-2026-55831 exp:2026-12-14       # io.netty:netty-codec-http 4.2.15.Final (fixed 4.2.16.Final, 4.1.136.Final)
-CVE-2026-55833 exp:2026-12-14       # io.netty:netty-codec-http 4.2.15.Final (fixed 4.2.16.Final, 4.1.136.Final)
-CVE-2026-56745 exp:2026-12-14       # io.netty:netty-codec-http 4.2.15.Final (fixed 4.2.16.Final, 4.1.136.Final)
-CVE-2026-56819 exp:2026-12-14       # io.netty:netty-codec-http2 4.2.15.Final (fixed 4.2.16.Final, 4.1.136.Final)
-CVE-2026-59901 exp:2026-12-14       # io.netty:netty-codec-compression 4.2.15.Final (fixed 4.2.16.Final)
-CVE-2026-68494 exp:2026-12-14       # tools.jackson.core:jackson-core 3.1.3 (fixed 3.1.4)
-CVE-2026-68497 exp:2026-12-14       # com.fasterxml.jackson.core:jackson-databind 2.21.2 (fixed 2.18.10, 2.21.6, 2.22.2)
-CVE-2026-75595 exp:2026-12-14       # io.netty:netty-handler 4.2.15.Final (fixed 4.2.17.Final, 4.1.137.Final)
-CVE-2026-89407 exp:2026-12-14       # tools.jackson.core:jackson-core 3.1.3 (fixed 3.1.7, 3.2.2)
-CVE-2026-89425 exp:2026-12-14       # tools.jackson.core:jackson-core 3.1.3 (fixed 3.1.7, 3.2.3)
-CVE-2026-91776 exp:2026-12-14       # com.fasterxml.jackson.core:jackson-databind 2.21.2 (fixed 2.18.11, 2.21.7, 2.22.3)
-CVE-2026-91777 exp:2026-12-14       # com.fasterxml.jackson.core:jackson-databind 2.21.2 (fixed 2.21.7, 2.18.11, 2.22.3)
 
 # rust-webservice-template (templates-rust:ci): image scan findings in debian:trixie-slim base packages (none in Cargo.lock crates); baselined 2026-11-15; fix in follow-up base-image bump
-CVE-2026-12064 exp:2026-12-14 # curl, libcurl4t64 8.14.1-2+deb13u7 (no fix yet)
-CVE-2026-8458 exp:2026-12-14 # curl, libcurl4t64 8.14.1-2+deb13u7 (no fix yet)
-CVE-2026-107364 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-112315 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-112316 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-112317 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-112318 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-112319 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-112320 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-112321 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-112322 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-112323 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-118380 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-119079 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-71199 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
-CVE-2026-71200 exp:2026-12-14 # krb5 (libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0) 1.21.3-5+deb13u1 (no fix yet)
 CVE-2026-124709 exp:2027-02-21 # openssl libssl3t64 3.5.7-1~deb13u3 QUIC stream DoS (no fix yet); not reachable: service TLS is rustls/ring, no QUIC, libssl is only a distroless base package; review 2027-02
 
 # python-webservice-template and rust-webservice-template images: OpenSSL QUIC DoS first seen in CI 2026-11-23, in libssl3t64 (both images) plus openssl and openssl-provider-legacy (python image), all 3.5.7-1~deb13u3
