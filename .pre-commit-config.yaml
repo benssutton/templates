@@ -1,18 +1,22 @@
 # Install once:  pip install -r requirements-dev.txt
-#                pre-commit install --install-hooks && pre-commit install --hook-type pre-push
+#                pre-commit install --install-hooks
+# The hooks run `python`. Where that is not a real interpreter (the Microsoft Store stub on
+# Windows), name one for this clone:  git config cicd.python <path to python>
 default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: local
     hooks:
       - id: gitleaks
-        name: gitleaks (secrets)
-        entry: python run_CICD.py security gitleaks
+        name: gitleaks (staged secrets)
+        entry: sh -c 'exec "$(git config --default python cicd.python)" run_CICD.py security gitleaks-staged'
         language: system
         pass_filenames: false
+        always_run: true
         stages: [pre-commit]
       - id: fast
         name: format + lint (changed services)
-        entry: python run_CICD.py changed fast --base HEAD
+        entry: sh -c 'exec "$(git config --default python cicd.python)" run_CICD.py changed fast'
         language: system
         pass_filenames: false
+        always_run: true
         stages: [pre-push]

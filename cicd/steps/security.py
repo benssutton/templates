@@ -94,6 +94,25 @@ def gitleaks() -> None:
                                 "--redact", "--no-banner"])
 
 
+def _index_env() -> list[str]:
+    """`git commit -a` and `git commit <path>` build the commit in a temporary index, named by
+    GIT_INDEX_FILE: point the container at the same file, or it scans the wrong one."""
+    index = os.environ.get("GIT_INDEX_FILE")
+    if not index:
+        return []
+    path = (ROOT / index).resolve()
+    if not path.is_relative_to(ROOT.resolve()):
+        raise StepFailed(f"git index {path} is outside the repo, so the scanner cannot read it")
+    return [f"GIT_INDEX_FILE=/src/{path.relative_to(ROOT.resolve()).as_posix()}"]
+
+
+def gitleaks_staged() -> None:
+    """Secrets in the commit being made (the pre-commit hook); `gitleaks` covers the history."""
+    require_git_history()
+    docker_run(tools.GITLEAKS, ["git", "--pre-commit", "--staged", "--config", "/src/.gitleaks.toml",
+                                "--redact", "--no-banner", "/src"], env=_index_env())
+
+
 def drop_suppressed_results(sarif: Path) -> None:
     """Remove results that carry a SARIF suppression (semgrep writes `nosemgrep` findings
     with `suppressions: [{"kind": "inSource"}]`): GitHub opens an alert for them anyway."""
@@ -122,12 +141,14 @@ def semgrep() -> None:
             drop_suppressed_results(sarif)
 
 
-STEPS = {"trivy": trivy, "osv": osv, "gitleaks": gitleaks, "semgrep": semgrep}
+STEPS = {"trivy": trivy, "osv": osv, "gitleaks": gitleaks, "semgrep": semgrep,
+         "gitleaks-staged": gitleaks_staged}
+HOOK_ONLY = {"gitleaks-staged"}  # run by name, not as part of a full `security` run
 
 
 def run(names: list[str], fail_fast: bool = False) -> bool:
     ok = True
-    for name in names or list(STEPS):
+    for name in names or [n for n in STEPS if n not in HOOK_ONLY]:
         if name not in STEPS:
             print(f"unknown scanner {name!r}; known: {sorted(STEPS)}", file=sys.stderr)
             raise SystemExit(2)

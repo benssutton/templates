@@ -4,7 +4,7 @@
     python run_CICD.py changed [--base origin/main] [--format text|json]
     python run_CICD.py <python|java|rust|all> [step|fast|check|ci ...] [--fail-fast]
     python run_CICD.py changed <step...>          # steps, for changed services only
-    python run_CICD.py security [trivy|osv|gitleaks|semgrep ...]
+    python run_CICD.py security [trivy|osv|gitleaks|semgrep ...]   # gitleaks-staged: the commit hook
     python run_CICD.py sonar <python|java|rust>   # needs local SonarQube (sonar/README.md)
 """
 

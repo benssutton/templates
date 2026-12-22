@@ -121,7 +121,7 @@ Step sets: **fast** (format + lint, seconds) < **check** (+ tests/coverage) < **
 
 **GitHub**: `ci.yml` runs on every push to main, every pull request (no `paths-ignore`) and manual dispatch (input `services`: `changed`|`all`); the `pipeline-tests` job always runs `tests/cicd`. If the push base is unknown (force-push) it diffs against `HEAD~1`, and with no usable base it runs all services. There are no scheduled workflows; Dependabot (monthly, all ecosystems) is the only recurring automation. The `Pipeline Status` job is the single required check for branch protection (Settings > Branches > require status check `Pipeline Status`). Python, Java and Rust are all `ready=True` and gate `Pipeline Status`. A new service starts as `ready=False` (it runs but never blocks, and its job has `continue-on-error: true`). To promote it, set `ready=True` in `cicd/services.py`, add it to `status.needs` in `ci.yml` and remove `continue-on-error` from its workflow; `tests/cicd/test_workflows.py` checks that all three are done together.
 
-**Local hooks**: `.pre-commit-config.yaml` runs gitleaks on commit and `changed fast` on push (`pre-commit install --install-hooks && pre-commit install --hook-type pre-push`).
+**Local hooks**: `.pre-commit-config.yaml` scans the staged changes for secrets on commit and runs `changed fast` against `origin/main` on push. Install with `pre-commit install --install-hooks`. The hooks run `python`; where that is not a real interpreter, set one for the clone with `git config cicd.python <path>`. They need Docker running.
 
 **Suppressions** (`.trivyignore`, `osv-scanner.toml`, `.gitleaks.toml`, `sonar/false-positives.md`) must carry a justification for every entry.
 
