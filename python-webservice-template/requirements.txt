@@ -131,9 +131,9 @@ opentelemetry-util-http==0.66b2
     #   opentelemetry-instrumentation-fastapi
 packaging==26.3
     # via opentelemetry-instrumentation
-polars==1.44.2
+polars==2.1.0
     # via -r requirements.in
-polars-runtime-32==1.44.2
+polars-runtime-32==2.1.0
     # via polars
 prometheus-client==0.26.0
     # via prometheus-fastapi-instrumentator

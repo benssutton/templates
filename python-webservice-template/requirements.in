@@ -34,7 +34,7 @@ redis[hiredis]>=5.0,<7.0
 solace-pubsubplus>=1.11,<2.0
 
 # Data
-polars>=1.0,<2.0
+polars>=2.1.0,<3.0
 pyarrow>=26.0.1,<27.0
 
 # Observability
