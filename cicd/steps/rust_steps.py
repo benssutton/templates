@@ -69,6 +69,13 @@ def doc(s: Service) -> None:
         env={**os.environ, "RUSTDOCFLAGS": "-D warnings"})
 
 
+def mutants(s: Service) -> None:
+    # Report only, in no step set: it takes hours and exits non-zero while any mutant
+    # survives. Files are listed in .cargo/mutants.toml. Requires `cargo install cargo-mutants`.
+    # Without --gitignore=true the build copy includes target/.
+    run(["cargo", "mutants", "--gitignore=true", "--", "--lib"], _dir(s))
+
+
 def build_image(s: Service) -> None:
     images.build(s)
 
@@ -87,7 +94,7 @@ def k6_load(s: Service) -> None:
 
 STEPS = {
     "fmt": fmt, "fmt-check": fmt_check, "lint": lint, "test": test, "coverage": coverage,
-    "deny": deny, "unused": unused, "doc": doc,
+    "deny": deny, "unused": unused, "doc": doc, "mutants": mutants,
     "build-image": build_image, "scan-image": scan_image,
     "k6-smoke": k6_smoke, "k6-load": k6_load,
 }

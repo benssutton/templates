@@ -1,0 +1,6 @@
+# `run_CICD.py rust mutants`: the code where a wrong branch silently loses or corrupts data.
+# Only modules with unit tests belong here (mutants are checked with `--lib`, no containers).
+examine_globs = [
+    "src/persistence/stream_store/lsm/**/*.rs",
+    "src/core/compression.rs",
+]

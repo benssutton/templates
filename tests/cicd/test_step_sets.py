@@ -91,3 +91,21 @@ def test_rust_test_step_removes_the_previous_coverage_report_first(monkeypatch, 
     (tmp_path / "lcov.info").write_text("stale")
     _rust_commands(monkeypatch, tmp_path, "test")
     assert not (tmp_path / "lcov.info").exists()
+
+
+def test_rust_mutants_is_report_only_and_skips_ignored_directories(monkeypatch, tmp_path):
+    # Without --gitignore=true the build copy includes target/, many GB.
+    assert _rust_commands(monkeypatch, tmp_path, "mutants")[0][0] == [
+        "cargo", "mutants", "--gitignore=true", "--", "--lib"]
+    assert all("mutants" not in steps for steps in rust_steps.SETS.values())
+
+
+def test_mutants_examine_only_modules_that_exist():
+    import tomllib
+
+    from cicd.common import ROOT
+
+    crate = ROOT / "rust-webservice-template"
+    config = tomllib.loads((crate / ".cargo" / "mutants.toml").read_text(encoding="utf-8"))
+    for glob in config["examine_globs"]:
+        assert list(crate.glob(glob)), glob

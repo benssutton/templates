@@ -8,7 +8,8 @@ feature map, the request path and the "Adding things" recipes.
 From the repo root (the `p315` env, see the root `CLAUDE.md`):
 `python run_CICD.py rust fast` (fmt-check + clippy on both feature sets),
 `python run_CICD.py rust test` (one instrumented run, all features, then doctests),
-`python run_CICD.py rust deny unused doc` (advisories, unused crates, rustdoc). In this directory:
+`python run_CICD.py rust deny unused doc` (advisories, unused crates, rustdoc),
+`python run_CICD.py rust mutants` (report only, hours). In this directory:
 `cargo test --test it <module>::` (one integration module),
 `cargo test --lib <path>` (unit tests), add `--features solace` for the
 Solace modules. Never point tests at a developer's running compose stack.

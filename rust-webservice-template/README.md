@@ -206,6 +206,10 @@ every feature on plus the doctests, the coverage report (≥ 90 % lines), the im
 build, Trivy and k6 smoke. Each step also runs alone, for example
 `python run_CICD.py rust doc`.
 
+`python run_CICD.py rust mutants` is a report, not a gate: it changes the code in
+[.cargo/mutants.toml](.cargo/mutants.toml) and lists the changes no unit test
+notices. It takes hours and needs `cargo install cargo-mutants`.
+
 ## Run the full stack
 ```bash
 docker compose up -d --build --wait

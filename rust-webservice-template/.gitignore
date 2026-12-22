@@ -5,3 +5,5 @@ lcov.info
 certs/*.pem
 # Performance profiling artifacts: generated locally by run_perf.sh, never committed
 tests/performance/profile/artifacts/
+# cargo-mutants reports
+/mutants.out*/
