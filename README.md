@@ -111,11 +111,11 @@ One entry point, identical locally and in GitHub Actions: `python run_CICD.py` (
 | `run_CICD.py list` | services and whether they are ready or wip |
 | `run_CICD.py changed [--base origin/main]` | services affected by your changes |
 | `run_CICD.py changed fast` / `check` / `ci` | run a step set on changed services only |
-| `run_CICD.py python\|java\|rust <step...>` | one service (`fmt`, `fmt-check`, `lint`, `typecheck`, `test`, `deny`, `build-image`, `scan-image`, `k6-smoke`, `k6-load`, ...) |
+| `run_CICD.py python\|java\|rust <step...>` | one service (`fmt`, `fmt-check`, `lint`, `typecheck`, `test`, `deny`, `unused`, `doc`, `build-image`, `scan-image`, `k6-smoke`, `k6-load`, ...) |
 | `run_CICD.py security [trivy\|osv\|gitleaks\|semgrep]` | repo-wide scanners (Docker) |
 | `run_CICD.py sonar <service>` | local SonarQube analysis (see sonar/README.md) |
 
-Step sets: **fast** (format + lint, seconds) < **check** (+ tests/coverage) < **ci** (+ image build/scan, k6 smoke and the shared contract; Rust also runs cargo-deny).
+Step sets: **fast** (format + lint, seconds) < **check** (+ tests/coverage) < **ci** (+ image build/scan, k6 smoke and the shared contract; Rust also runs cargo-deny, cargo-machete and rustdoc from `check` up, and doctests in `test`).
 
 **Change detection** has one source of truth: `cicd/services.py` + `cicd/changed.py`. Changes under a service directory run that service; changes to `run_CICD.py`, `cicd/`, `.github/`, scanner configs or `requirements-dev.txt` run all; markdown/docs-only changes run no service jobs (CI still starts, so `Pipeline Status` reports and passes).
 

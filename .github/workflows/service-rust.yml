@@ -25,5 +25,5 @@ jobs:
           cache-on-failure: true
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: cargo-llvm-cov,cargo-deny
+          tool: cargo-llvm-cov,cargo-deny,cargo-machete
       - run: python run_CICD.py rust ci

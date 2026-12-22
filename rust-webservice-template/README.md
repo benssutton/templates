@@ -31,7 +31,7 @@ block the single writer.
 - **Testcontainers + reqwest** integration tests against real Postgres,
   ClickHouse, Redis Stack and Solace (no mocks); **criterion** benchmark;
   **k6** (the shared scripts); **cargo-llvm-cov** gate (≥ 90 % lines);
-  **cargo-deny**
+  **cargo-deny**, **cargo-machete**
 
 ## The shared contract
 Pinned by the integration tests here and the shared k6 contract (`tests/performance/contract.js`):
@@ -186,7 +186,7 @@ Process gauges are named `app_process_*` (`cpu_percent`, `memory_rss_bytes`,
 ## Build & test
 Prerequisites:
 - A Rust toolchain at or above `rust-version` in [Cargo.toml](Cargo.toml).
-- `cargo install cargo-llvm-cov cargo-deny` and
+- `cargo install cargo-llvm-cov cargo-deny cargo-machete` and
   `rustup component add llvm-tools-preview`.
 - Docker Desktop or Docker Engine with ≥ 3 GiB of memory.
 - The repo's `p315` conda env for `run_CICD.py` (see the root `CLAUDE.md`;
@@ -200,9 +200,11 @@ SMF_PYTHON=/path/to/python cargo test --all-features --all-targets
 cargo bench --bench lsm
 ```
 From the repo root, `python run_CICD.py rust ci` runs fmt-check, clippy
-(both feature sets, `-D warnings`), one instrumented test run with every
-feature on, the coverage report (≥ 90 % lines), the image build, Trivy and
-k6 smoke; `python run_CICD.py rust deny` runs cargo-deny.
+(both feature sets, `-D warnings`), cargo-deny, unused dependencies
+(cargo-machete), rustdoc with warnings as errors, one instrumented test run with
+every feature on plus the doctests, the coverage report (≥ 90 % lines), the image
+build, Trivy and k6 smoke. Each step also runs alone, for example
+`python run_CICD.py rust doc`.
 
 ## Run the full stack
 ```bash

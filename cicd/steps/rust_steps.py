@@ -42,6 +42,7 @@ def test(s: Service) -> None:
     # Requires `cargo install cargo-llvm-cov` and the llvm-tools-preview component.
     run(["cargo", "llvm-cov", "--all-features", "--all-targets", "--lcov", "--output-path", "lcov.info"],
         _dir(s), env=_test_env())
+    run(["cargo", "test", "--doc", "--all-features"], _dir(s), env=_test_env())  # llvm-cov skips these
 
 
 def coverage(s: Service) -> None:
@@ -54,6 +55,17 @@ def deny(s: Service) -> None:
     # Advisories, licences, banned crates (aws-lc) and sources; see deny.toml.
     # Requires `cargo install cargo-deny`.
     run(["cargo", "deny", "--all-features", "check"], _dir(s))
+
+
+def unused(s: Service) -> None:
+    # Dependencies no code uses. Requires `cargo install cargo-machete`.
+    run(["cargo", "machete"], _dir(s))
+
+
+def doc(s: Service) -> None:
+    # Broken intra-doc links and other rustdoc warnings are errors.
+    run(["cargo", "doc", "--no-deps", "--all-features"], _dir(s),
+        env={**os.environ, "RUSTDOCFLAGS": "-D warnings"})
 
 
 def build_image(s: Service) -> None:
@@ -74,12 +86,13 @@ def k6_load(s: Service) -> None:
 
 STEPS = {
     "fmt": fmt, "fmt-check": fmt_check, "lint": lint, "test": test, "coverage": coverage,
-    "deny": deny,
+    "deny": deny, "unused": unused, "doc": doc,
     "build-image": build_image, "scan-image": scan_image,
     "k6-smoke": k6_smoke, "k6-load": k6_load,
 }
 SETS = {
     "fast": ["fmt-check", "lint"],
-    "check": ["fmt-check", "lint", "test"],
-    "ci": ["fmt-check", "lint", "deny", "test", "coverage", "build-image", "scan-image", "k6-smoke"],
+    "check": ["fmt-check", "lint", "deny", "unused", "doc", "test"],
+    "ci": ["fmt-check", "lint", "deny", "unused", "doc", "test", "coverage",
+           "build-image", "scan-image", "k6-smoke"],
 }

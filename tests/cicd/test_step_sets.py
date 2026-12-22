@@ -22,8 +22,10 @@ def test_rust_ci_builds_scans_and_smokes():
     from cicd import services
 
     assert rust_steps.SETS["ci"] == [
-        "fmt-check", "lint", "deny", "test", "coverage", "build-image", "scan-image", "k6-smoke",
+        "fmt-check", "lint", "deny", "unused", "doc", "test", "coverage",
+        "build-image", "scan-image", "k6-smoke",
     ]
+    assert rust_steps.SETS["check"] == ["fmt-check", "lint", "deny", "unused", "doc", "test"]
     assert {"build-image", "scan-image", "k6-smoke", "k6-load"} <= set(rust_steps.STEPS)
     rust = services.get("rust")
     assert rust.compose_network == "rust-template_default"
@@ -45,5 +47,38 @@ def test_rust_test_steps_pass_smf_python(monkeypatch, step):
     assert "PATH" in calls[0]  # the rest of the environment is kept
 
     monkeypatch.setenv("SMF_PYTHON", "/opt/other/python")
+    calls.clear()
     rust_steps.STEPS[step](services.get("rust"))
-    assert calls[1]["SMF_PYTHON"] == "/opt/other/python"
+    assert calls[0]["SMF_PYTHON"] == "/opt/other/python"
+
+
+def _rust_commands(monkeypatch, step):
+    from cicd import services
+
+    calls = []
+    monkeypatch.setattr(rust_steps, "run", lambda cmd, cwd, env=None: calls.append((cmd, env)))
+    rust_steps.STEPS[step](services.get("rust"))
+    return calls
+
+
+def test_rust_unused_dependencies_step(monkeypatch):
+    assert _rust_commands(monkeypatch, "unused")[0][0] == ["cargo", "machete"]
+
+
+def test_rust_doc_step_denies_warnings(monkeypatch):
+    [(cmd, env)] = _rust_commands(monkeypatch, "doc")
+    assert cmd == ["cargo", "doc", "--no-deps", "--all-features"]
+    assert env["RUSTDOCFLAGS"] == "-D warnings"
+
+
+def test_rust_test_step_also_runs_doctests(monkeypatch):
+    # llvm-cov --all-targets does not run them.
+    cmds = [cmd for cmd, _ in _rust_commands(monkeypatch, "test")]
+    assert ["cargo", "test", "--doc", "--all-features"] in cmds
+
+
+def test_ci_installs_the_cargo_tools_the_rust_job_runs():
+    from cicd.common import ROOT
+
+    workflow = (ROOT / ".github" / "workflows" / "service-rust.yml").read_text(encoding="utf-8")
+    assert "tool: cargo-llvm-cov,cargo-deny,cargo-machete" in workflow
