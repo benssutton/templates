@@ -1,7 +1,7 @@
 name: java-template
 services:
   postgres:
-    image: pgvector/pgvector:0.8.7-pg18
+    image: pgvector/pgvector:1.0.0-pg18
     environment:
       POSTGRES_USER: appuser
       POSTGRES_PASSWORD: password
@@ -12,7 +12,7 @@ services:
       timeout: 3s
       retries: 10
   clickhouse:
-    image: clickhouse/clickhouse-server:26.10.12.13
+    image: clickhouse/clickhouse-server:26.11.20.21
     environment:
       CLICKHOUSE_PASSWORD: clickhouse   # clickhouse-jdbc rejects an empty password; set an explicit one
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
@@ -26,7 +26,7 @@ services:
   redis:
     image: redis/redis-stack-server:7.4.0-v8
   solace:
-    image: solace/solace-pubsub-standard:10.26.10
+    image: solace/solace-pubsub-standard:10.26.12.15409
     ports:
       - "55555:55555"
       - "8080:8080"

@@ -21,7 +21,8 @@ import org.testcontainers.utility.DockerImageName;
 public final class SolaceSupport {
 
     public static final GenericContainer<?> SOLACE =
-            new GenericContainer<>(DockerImageName.parse("solace/solace-pubsub-standard:10.26.10"))
+            new GenericContainer<>(
+                            DockerImageName.parse("solace/solace-pubsub-standard:10.26.12.15409"))
                     .withExposedPorts(55555, 8080, 5550)
                     .withEnv("username_admin_globalaccesslevel", "admin")
                     .withEnv("username_admin_password", "admin")

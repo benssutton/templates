@@ -1,5 +1,5 @@
 //! fe2o3-amqp plumbing for Solace. Every fe2o3 call here was checked
-//! against a live solace-pubsub-standard 10.26.10 broker; re-check the
+//! against a live solace-pubsub-standard 10.26.12 broker; re-check the
 //! behaviour notes below against a broker after an upgrade.
 
 use crate::settings::Settings;

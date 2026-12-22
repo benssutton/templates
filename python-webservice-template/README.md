@@ -263,7 +263,7 @@ OSV, Trivy and Dependabot read). It targets Linux / Python 3.15 (the image and C
 so regenerate it in that environment after changing `requirements.in`:
 
 ```bash
-docker run --rm -v "$PWD:/src" -w /src python:3.15.1-slim sh -c \
+docker run --rm -v "$PWD:/src" -w /src python:3.15.2-slim sh -c \
   "pip install -q 'pip-tools>=7.4,<8.0' && pip-compile --quiet --strip-extras --no-emit-index-url --output-file=requirements.txt requirements.in"
 ```
 

@@ -153,7 +153,7 @@ expected between restarts.
 The default build has no broker: `INGEST_TRANSPORT=noop`, and
 `POST /data/ingest` feeds the store. Build with `--features solace` for
 Solace Guaranteed messaging over AMQP 1.0. Facts about Solace over AMQP that
-the code depends on (checked against `solace/solace-pubsub-standard:10.26.10`;
+the code depends on (checked against `solace/solace-pubsub-standard:10.26.12.15409`;
 re-check them against a live broker after a broker upgrade):
 
 | Question | Answer | Lives in |

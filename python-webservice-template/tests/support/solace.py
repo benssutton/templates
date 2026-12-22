@@ -13,7 +13,7 @@ from tests.support.semp import Semp
 from tests.support.settings import SolaceNames
 from tests.support.wait import eventually
 
-SOLACE_IMAGE = "solace/solace-pubsub-standard:10.26.10"
+SOLACE_IMAGE = "solace/solace-pubsub-standard:10.26.12.15409"
 
 
 def solace_broker() -> DockerContainer:

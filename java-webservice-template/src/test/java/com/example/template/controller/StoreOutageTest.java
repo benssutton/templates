@@ -31,7 +31,7 @@ class StoreOutageTest extends IntegrationSupport {
 
     static final PostgreSQLContainer<?> OWN_POSTGRES =
             new PostgreSQLContainer<>(
-                    DockerImageName.parse("pgvector/pgvector:0.8.4-pg18")
+                    DockerImageName.parse("pgvector/pgvector:1.0.0-pg18")
                             .asCompatibleSubstituteFor("postgres"));
     static final GenericContainer<?> OWN_REDIS =
             new GenericContainer<>(DockerImageName.parse("redis/redis-stack-server:7.4.0-v8"))

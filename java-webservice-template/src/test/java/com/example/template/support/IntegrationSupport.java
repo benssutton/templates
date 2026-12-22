@@ -26,11 +26,11 @@ public abstract class IntegrationSupport implements TestPropertyProvider {
 
     protected static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>(
-                    DockerImageName.parse("pgvector/pgvector:0.8.4-pg18")
+                    DockerImageName.parse("pgvector/pgvector:1.0.0-pg18")
                             .asCompatibleSubstituteFor("postgres"));
     protected static final ClickHouseContainer CLICKHOUSE =
             new ClickHouseContainer(
-                    DockerImageName.parse("clickhouse/clickhouse-server:26.8.40.7"));
+                    DockerImageName.parse("clickhouse/clickhouse-server:26.11.20.21"));
     protected static final GenericContainer<?> REDIS =
             new GenericContainer<>(DockerImageName.parse("redis/redis-stack-server:7.4.0-v8"))
                     .withExposedPorts(6379);

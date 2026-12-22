@@ -9,7 +9,7 @@ use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 // ── Solace: one shared broker, leased ────────────────────────────────────────
 
 /// The pinned broker image.
-pub const SOLACE_IMAGE: (&str, &str) = ("solace/solace-pubsub-standard", "10.26.10");
+pub const SOLACE_IMAGE: (&str, &str) = ("solace/solace-pubsub-standard", "10.26.12.15409");
 pub const SOLACE_ADMIN: (&str, &str) = ("admin", "admin");
 /// True only if AMQP plain text must be
 /// enabled on the default VPN through SEMP.
