@@ -5,7 +5,7 @@
 # No TLS key is baked in: compose mounts one (see the `dev-certs` service).
 # The `profiling` stage is used only by docker-compose.profiling.yml.
 
-FROM rust:1.99-trixie AS chef
+FROM rust:1.100-trixie AS chef
 RUN cargo install cargo-chef --locked --version 0.1.78
 WORKDIR /build
 
