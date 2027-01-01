@@ -10,7 +10,7 @@
   <parent>
     <groupId>io.micronaut.platform</groupId>
     <artifactId>micronaut-parent</artifactId>
-    <version>5.2.8</version>
+    <version>5.2.11</version>
   </parent>
 
   <properties>
@@ -81,7 +81,7 @@
     <dependency>
       <groupId>com.github.luben</groupId>
       <artifactId>zstd-jni</artifactId>
-      <version>1.5.7-29</version>
+      <version>1.6.0-3</version>
     </dependency>
 
     <dependency>
@@ -188,7 +188,7 @@
     <dependency>
       <groupId>com.clickhouse</groupId>
       <artifactId>clickhouse-jdbc</artifactId>
-      <version>0.11.2</version>
+      <version>0.11.3</version>
       <classifier>all</classifier>
       <scope>runtime</scope>
     </dependency>
@@ -196,7 +196,7 @@
     <dependency>
       <groupId>redis.clients</groupId>
       <artifactId>jedis</artifactId>
-      <version>8.0.2</version>
+      <version>8.1.0</version>
       <scope>compile</scope>
     </dependency>
 
@@ -296,7 +296,7 @@
     <dependency>
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
-      <version>4.3.0</version>
+      <version>4.4.1</version>
       <scope>test</scope>
     </dependency>
 
