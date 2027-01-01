@@ -1,5 +1,5 @@
 # Python 3.15: the version CI tests the service against (.github/workflows/service-python.yml).
-FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+FROM python:3.15.3-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 WORKDIR /app
 # The latest base digest still ships packages with fixed Debian security updates:
 # libzstd1 1.5.7+dfsg-1 (CVE-2026-124851) and apt/libapt-pkg7.0 3.0.3 (CVE-2026-109518).
